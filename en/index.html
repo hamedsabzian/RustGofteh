@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RustGofteh | Offline Persian and English voice typing</title>
+<meta name="description" content="Dictate in Persian (Farsi) or English on Windows with Alt + Win. Speech runs locally with tinyasr and Shenava Rizeh. Includes experimental macOS and Linux builds.">
+<link rel="canonical" href="https://hamedsabzian.github.io/RustGofteh/en/">
+<link rel="alternate" hreflang="fa" href="https://hamedsabzian.github.io/RustGofteh/">
+<link rel="alternate" hreflang="en" href="https://hamedsabzian.github.io/RustGofteh/en/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="RustGofteh | Offline Persian and English voice typing">
+<meta property="og:description" content="Dictate in Persian (Farsi) or English on Windows with Alt + Win. Speech runs locally with tinyasr and Shenava Rizeh. Includes experimental macOS and Linux builds.">
+<meta property="og:url" content="https://hamedsabzian.github.io/RustGofteh/en/">
+<meta property="og:image" content="https://hamedsabzian.github.io/RustGofteh/share.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="og:image:alt" content="RustGofteh | Offline Persian and English voice typing">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="../tinyasr.png">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<header>
+<strong class="brand"><img src="../tinyasr.png" width="42" height="42" alt="">RustGofteh</strong>
+<nav><a href="../" lang="fa">فارسی</a><a class="star" dir="ltr" href="https://github.com/hamedsabzian/RustGofteh">☆ GitHub</a></nav>
+</header>
+<main>
+<div class="hero">
+<h1>Offline voice typing <span>in Persian and English</span></h1>
+<p class="lead">Click a text field on Windows. Hold <bdi dir="ltr"><kbd>Alt</kbd> + <kbd>Win</kbd></bdi>, speak, then release to type at the cursor.</p>
+<div class="row"><a class="primary" href="https://github.com/hamedsabzian/RustGofteh/releases/latest/download/RustGofteh-Setup.exe"><svg width="21" height="21" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg>Download for Windows 10 or 11</a><a href="#downloads">Mac, Linux and other builds</a></div>
+<p class="note">Model included. Dictation needs no account or internet connection. Windows installers are unsigned.</p>
+<img class="demo" src="../typing-en.gif" width="1080" height="396" alt="Illustrated example of dictating a note on Windows">
+</div>
+<section id="downloads">
+<h2>Downloads and setup</h2>
+<details open><summary>Windows 10 and 11</summary>
+<p>The installer above detects your system automatically. These smaller installers include just one build.</p>
+<a href="https://github.com/hamedsabzian/RustGofteh/releases/latest/download/RustGofteh-Setup-x64.exe">Windows x64</a> · <a href="https://github.com/hamedsabzian/RustGofteh/releases/latest/download/RustGofteh-Setup-x86.exe">Windows 10 x86</a>
+<p>Open RustGofteh and Notepad. The app defaults to Persian. Click English to switch menus, then choose English under Spoken language for English dictation.</p>
+</details>
+<details><summary>macOS preview</summary>
+<a href="https://github.com/hamedsabzian/RustGofteh/releases/latest/download/RustGofteh-macOS.dmg" dir="ltr">macOS 13+ · Apple Silicon &amp; Intel (DMG)</a>
+<p>Drag into Applications. Grant microphone access and Accessibility for automatic paste. This build is not notarized and macOS may block it. Press once to start and again to finish.</p>
+<kbd dir="ltr">Ctrl + Shift + Space</kbd>
+</details>
+<details><summary>Linux preview</summary>
+<p>Ubuntu 22.04 and compatible systems</p>
+<a href="https://github.com/hamedsabzian/RustGofteh/releases/latest/download/RustGofteh-Linux-amd64.deb" dir="ltr">Intel / AMD (deb)</a> · <a href="https://github.com/hamedsabzian/RustGofteh/releases/latest/download/RustGofteh-Linux-arm64.deb" dir="ltr">ARM64 (deb)</a>
+<p>On X11, press the shortcut below to start and again to finish. On Wayland, record in the app and paste manually with Ctrl + V.</p>
+<kbd dir="ltr">Ctrl + Shift + Space</kbd>
+</details>
+<p><a href="https://github.com/hamedsabzian/RustGofteh/releases/latest">Release notes and SHA-256 checksums</a></p>
+</section>
+<section>
+<h2>Where does my audio go?</h2>
+<p>RustGofteh processes speech on your computer with tinyasr and Shenava Rizeh. Daily update checks contact GitHub without sending audio or transcripts. You can disable those checks in Settings. Pasted text may remain in clipboard history.</p>
+</section>
+<aside>
+<h2>Was RustGofteh useful?</h2>
+<p>Consider starring the project on GitHub. If dictation fails in an app, please tell us which app and operating system you used.</p>
+<a href="https://github.com/hamedsabzian/RustGofteh">Star on GitHub</a> · <a href="https://github.com/hamedsabzian/RustGofteh/issues/new">Report an issue</a>
+</aside>
+</main>
+<footer><a href="https://github.com/hamedsabzian/RustGofteh/blob/main/README.en.md">Full guide and source code</a><span dir="ltr">RustGofteh · GPL-3.0-or-later</span></footer>
+</body></html>
