@@ -81,8 +81,11 @@ impl Tray {
             }
             let tray = Tray {
                 hwnd,
-                idle: icon(include_bytes!("../assets/tinyasr.ico")),
-                listening: icon(include_bytes!("../assets/listening.ico")),
+                idle: app_icon(GetSystemMetrics(SM_CXSMICON).max(16)),
+                listening: icon(
+                    include_bytes!("../assets/listening.ico"),
+                    GetSystemMetrics(SM_CXSMICON).max(16),
+                ),
             };
             if tray.idle.is_null() || tray.listening.is_null() {
                 tray.destroy_icons();
@@ -186,10 +189,28 @@ pub fn set_listening(hwnd: HWND, on: bool) {
         Shell_NotifyIconW(NIM_MODIFY, &data);
     }
 }
+/// Use the artwork rendered at the target size. For fractional DPI use
+/// Windows' filtered reduction of the original 256px PNG, never stretch 32px.
+pub unsafe fn app_icon(size: i32) -> HICON {
+    let mut handle = std::ptr::null_mut();
+    if !matches!(size, 16 | 20 | 24 | 32 | 40 | 48 | 64 | 96 | 128 | 256)
+        && windows_sys::Win32::UI::Controls::LoadIconWithScaleDown(
+            GetModuleHandleW(std::ptr::null()),
+            1 as _,
+            size,
+            size,
+            &mut handle,
+        ) >= 0
+        && !handle.is_null()
+    {
+        return handle;
+    }
+    icon(include_bytes!("../assets/tinyasr.ico"), size)
+}
+
 /// Both bundled ICO files contain square PNGs, including simplified artwork
 /// at small sizes. Pick the closest native size for the current taskbar.
-unsafe fn icon(ico: &[u8]) -> HICON {
-    let size = GetSystemMetrics(SM_CXSMICON).max(16);
+unsafe fn icon(ico: &[u8], size: i32) -> HICON {
     let count = u16::from_le_bytes([ico[4], ico[5]]) as usize;
     let entries = ico[6..].chunks_exact(16).take(count);
     let entry = entries
@@ -232,7 +253,7 @@ unsafe fn show_menu(hwnd: HWND) {
         menu,
         MF_STRING,
         1,
-        win::wide(tr("راست گفته", "RustGofteh")).as_ptr(),
+        win::wide(tr("راست‌گفته", "RustGofteh")).as_ptr(),
     );
     AppendMenuW(
         menu,

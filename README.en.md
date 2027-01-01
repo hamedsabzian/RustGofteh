@@ -20,6 +20,16 @@ Open **Settings → Dictation shortcut**. Choose one of 11 combinations of two t
 
 ![Shortcut settings](docs/settings-en.png)
 
+## Use another model
+
+Alongside the bundled Shenava Rizeh model, RustGofteh supports compatible models from [dkaraush/tinyasr](https://github.com/dkaraush/tinyasr). Download the [Persian model](https://raw.githubusercontent.com/dkaraush/tinyasr/8bdecc4d2bdd3eb53f3c7961372f8b102ea86dd0/models/fa.tzf.gz) or the [Persian and English model](https://raw.githubusercontent.com/dkaraush/tinyasr/8bdecc4d2bdd3eb53f3c7961372f8b102ea86dd0/models/en-fa.tzf.gz), then select the download directly under **Model → Choose model file**. No extraction is necessary.
+
+Choose a trusted **.tzf** or **.tzf.gz** file for tinyasr (up to 256 MiB uncompressed). The model must support Persian, English or both. ONNX and Whisper models cannot be loaded directly.
+
+The app shows the active file and available languages. A new model takes effect on the next dictation. Keep the file in place because the app remembers its path. If the file becomes unavailable at startup, RustGofteh falls back to Shenava Rizeh. **Restore bundled model** switches back without deleting your file.
+
+![Speech model selection](docs/model-en.png)
+
 ## Privacy
 
 Audio is processed locally and never recorded to disk by RustGofteh. History holds the last 50 results until you quit. Optional persistence uses Windows DPAPI under your account. Turn it off to remove the saved history file. Copy and paste can expose text to Windows clipboard history.

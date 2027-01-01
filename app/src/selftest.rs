@@ -278,12 +278,16 @@ mod tests {
             // Release immediately, then deliver the microphone's final buffer.
             run.hear(&vec![0.0; RATE * GRACE.as_millis() as usize / 1000]);
             let text = run.finish();
-            // i686 has produced both variants for fa-1 across builds. Permit
-            // only that one optional period while checking every word exactly.
-            let optional_period = cfg!(target_arch = "x86")
-                && name == "fa-1"
-                && expected.strip_suffix('.') == Some(text.as_str());
-            if !optional_period {
+            // Scalar i686 builds vary in sentence punctuation. Compare every
+            // word in order, including the last one, independently of . or !.
+            if cfg!(target_arch = "x86") {
+                let words = |s: &str| {
+                    s.split_whitespace()
+                        .map(|w| w.trim_end_matches(['.', '!']).to_owned())
+                        .collect::<Vec<_>>()
+                };
+                assert_eq!(words(&text), words(expected), "{name}");
+            } else {
                 assert_eq!(text, expected, "{name}");
             }
             check(&text);

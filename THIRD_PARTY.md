@@ -1,6 +1,6 @@
-# سازندگان مدل و اجزای راست گفته
+# سازندگان مدل و اجزای راست‌گفته
 
-راست گفته یک برنامهٔ مستقل برای ویندوز است. آموزش مدل و توسعهٔ موتور تشخیص گفتار کار سازندگان زیر است. نسخهٔ ۱٫۰ برنامه از وزن‌های اصلی بدون تغییر استفاده می‌کند.
+راست‌گفته یک برنامهٔ مستقل برای ویندوز است. آموزش مدل و توسعهٔ موتور تشخیص گفتار کار سازندگان زیر است. نسخهٔ ۱٫۰ برنامه از وزن‌های اصلی بدون تغییر استفاده می‌کند.
 
 ## مدل گفتار
 
@@ -10,6 +10,8 @@
 - طبق بخش License and credits در کارت مدل، مجوز GPL-3.0-or-later است. برنامه از مدل کمّی‌شدهٔ TZF بدون KenLM یا وصلهٔ موتور استفاده می‌کند. نتایج آزمون‌های مدل همراه KenLM را نباید به این برنامه نسبت داد.
 - مدل پایه و موتور از [dkaraush/tinyasr](https://github.com/dkaraush/tinyasr) هستند. معماری Zipformer2 از [k2-fsa/icefall](https://github.com/k2-fsa/icefall) با مجوز Apache-2.0 است. در کارت مدل به داده‌های [YODAS v3 از ESPnet](https://huggingface.co/datasets/espnet/yodas3) با مجوز [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) و خوانش‌های شعر [گنجور](https://ganjoor.net/) اشاره شده است.
 
+این ارجاع‌ها مربوط به مدل داخلی همراه برنامه است. مدل‌هایی که کاربر از روی رایانهٔ خود انتخاب می‌کند در بستهٔ انتشار نیستند و مجوز و شرایط استفادهٔ سازندهٔ خود را دارند.
+
 ## موتور و وابستگی‌ها
 
 - [tinyasr](https://github.com/dkaraush/tinyasr/tree/8bdecc4d2bdd3eb53f3c7961372f8b102ea86dd0) از dkaraush، نسخهٔ ثابت [کد موتور](vendor/tinyasr/src) بدون تغییر، با [GPL-3.0-or-later](vendor/tinyasr/LICENSE) و [اجازهٔ تکمیلی مخصوص tinyasr](vendor/tinyasr/LICENSE-EXCEPTION.md). مجوز نسخه‌های دیگر را از شاخهٔ اصلی به این نسخه تعمیم ندهید.
@@ -17,6 +19,8 @@
 - [windows-rs](https://github.com/microsoft/windows-rs) از Microsoft شامل windows-sys، windows-targets و کتابخانه‌های هدف ویندوز، [MIT](licenses/windows-rs-MIT.txt).
 - [embedinator](https://crates.io/crates/embedinator) برای منابع ویندوز، [MIT](licenses/embedinator-MIT.txt).
 - نصب‌کننده با [Inno Setup](https://jrsoftware.org/isinfo.php) از Jordan Russell و Martijn Laan ساخته می‌شود. [مجوز](licenses/Inno-Setup.txt) · [ترجمهٔ فارسی از پیمان محمدی](https://github.com/jrsoftware/issrc/blob/is-6_7_3/Files/Languages/Unofficial/Farsi.isl)
+
+- پشتیبانی از فایل فشردهٔ مدل با [flate2](https://crates.io/crates/flate2) و وابستگی‌های آن، شامل miniz_oxide، crc32fast، cfg-if، adler2 و simd-adler32 با [مجوزهای MIT](licenses/gzip-MIT.txt).
 
 ## فایل‌های نسخهٔ ۱٫۰
 

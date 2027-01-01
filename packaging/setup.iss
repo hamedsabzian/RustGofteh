@@ -28,8 +28,8 @@ CloseApplications=yes
 Name: "fa"; MessagesFile: "..\.build\Farsi.isl"
 Name: "en"; MessagesFile: "compiler:Default.isl"
 [Messages]
-fa.ReadyLabel1=راست گفته آمادهٔ نصب است. پس از نصب، داخل کادر متن کلیک کنید، دو کلید Alt و Windows را نگه دارید و صحبت کنید.
-fa.FinishedLabel=راست گفته نصب شد. برای دیکته کلیدهای Alt و Windows را نگه دارید و پس از صحبت رها کنید.
+fa.ReadyLabel1=راست‌گفته آمادهٔ نصب است. پس از نصب، داخل کادر متن کلیک کنید، دو کلید Alt و Windows را نگه دارید و صحبت کنید.
+fa.FinishedLabel=راست‌گفته نصب شد. برای دیکته کلیدهای Alt و Windows را نگه دارید و پس از صحبت رها کنید.
 en.ReadyLabel1=RustGofteh is ready to install. Once installed, click a text field and hold Alt + Win to speak.
 [Files]
 Source: "..\.build\x64\RustGofteh.exe"; DestDir: "{app}"; DestName: "RustGofteh.exe"; Check: IsWin64; Flags: ignoreversion

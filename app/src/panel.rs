@@ -1,7 +1,7 @@
 //! Main window. Child buttons remain native keyboard and accessibility targets.
 //! Model results reach this thread via a queue, never as pointers in window messages.
 use crate::{
-    input,
+    input, model,
     settings::{self, tr, History, EN, SPEECH_EN},
     tray::Toggles,
     win::{self, wide},
@@ -20,8 +20,8 @@ use windows_sys::Win32::{
     Graphics::Gdi::*,
     System::LibraryLoader::GetModuleHandleW,
     UI::{
-        Controls::{DRAWITEMSTRUCT, ODS_FOCUS, ODS_SELECTED},
-        Input::KeyboardAndMouse::SetFocus,
+        Controls::{Dialogs::*, DRAWITEMSTRUCT, ODS_DISABLED, ODS_FOCUS, ODS_SELECTED},
+        Input::KeyboardAndMouse::{EnableWindow, SetFocus},
         Shell::ShellExecuteW,
         WindowsAndMessaging::*,
     },
@@ -44,6 +44,39 @@ const LIST: i32 = 30;
 const PREVIEW: i32 = 31;
 const SHORTCUT: i32 = 32;
 const RESET: i32 = 33;
+const MODEL_TAB: i32 = 34;
+const BROWSE: i32 = 35;
+const RESTORE: i32 = 36;
+const MODEL_READY: u32 = RECENT + 3;
+const TABS: [i32; 4] = [11, 12, 13, MODEL_TAB];
+type ModelResult = Result<model::Model, model::Error>;
+
+unsafe fn choose_model(owner: HWND) -> Option<std::path::PathBuf> {
+    use std::os::windows::ffi::OsStringExt;
+    let filter = wide("tinyasr (*.tzf, *.tzf.gz)\0*.tzf;*.tzf.gz\0");
+    let title = wide(tr("انتخاب مدل گفتار", "Choose a speech model"));
+    let mut file = vec![0u16; 32768];
+    let mut dialog = OPENFILENAMEW {
+        lStructSize: std::mem::size_of::<OPENFILENAMEW>() as u32,
+        hwndOwner: owner,
+        lpstrFilter: filter.as_ptr(),
+        lpstrTitle: title.as_ptr(),
+        lpstrFile: file.as_mut_ptr(),
+        nMaxFile: file.len() as u32,
+        Flags: OFN_EXPLORER
+            | OFN_FILEMUSTEXIST
+            | OFN_PATHMUSTEXIST
+            | OFN_NOCHANGEDIR
+            | OFN_HIDEREADONLY
+            | OFN_DONTADDTORECENT,
+        ..std::mem::zeroed()
+    };
+    if GetOpenFileNameW(&mut dialog) == 0 {
+        return None;
+    }
+    let end = file.iter().position(|c| *c == 0)?;
+    Some(std::ffi::OsString::from_wide(&file[..end]).into())
+}
 static HANDLE: AtomicIsize = AtomicIsize::new(0);
 thread_local! {static PANEL:RefCell<Option<Rc<Panel>>>=const{RefCell::new(None)};}
 
@@ -84,6 +117,9 @@ pub struct Panel {
     page: Cell<usize>,
     controls: RefCell<Vec<HWND>>,
     font: Cell<HFONT>,
+    icons: Cell<[HICON; 3]>,
+    models: Arc<model::Store>,
+    pending: RefCell<Option<std::sync::mpsc::Receiver<ModelResult>>>,
     toggles: Arc<Toggles>,
     history: RefCell<History>,
     hotkey: RefCell<String>,
@@ -97,6 +133,7 @@ impl Panel {
         keys: String,
         saved_shortcut: usize,
         updates: std::sync::mpsc::Sender<input::Hotkey>,
+        models: Arc<model::Store>,
         persist: bool,
         tray: bool,
     ) -> Option<Rc<Self>> {
@@ -162,6 +199,9 @@ impl Panel {
                 scale: Cell::new(scale),
                 controls: RefCell::default(),
                 font: Cell::new(null_mut()),
+                icons: Cell::new([null_mut(); 3]),
+                models,
+                pending: RefCell::new(None),
                 toggles,
                 history: RefCell::new(history),
                 hotkey: RefCell::new(keys),
@@ -169,13 +209,63 @@ impl Panel {
                 updates,
                 tray,
             });
+            ui.refresh_icons();
             PANEL.with(|p| *p.borrow_mut() = Some(ui.clone()));
             HANDLE.store(hwnd as isize, Relaxed);
             Some(ui)
         }
     }
+    unsafe fn refresh_icons(&self) {
+        let icons = [16, 32, 48].map(|size| crate::tray::app_icon(self.px(size)));
+        SendMessageW(self.hwnd, WM_SETICON, ICON_SMALL as _, icons[0] as _);
+        SendMessageW(self.hwnd, WM_SETICON, ICON_BIG as _, icons[1] as _);
+        for old in self.icons.replace(icons) {
+            if !old.is_null() {
+                DestroyIcon(old);
+            }
+        }
+    }
+
+    unsafe fn load_model(&self, path: Option<std::path::PathBuf>) {
+        if self.pending.borrow().is_some() {
+            return;
+        }
+        let (tx, rx) = std::sync::mpsc::channel();
+        let threads = self.models.threads;
+        let hwnd = self.hwnd as isize;
+        self.pending.replace(Some(rx));
+        self.layout();
+        std::thread::spawn(move || {
+            let result = std::panic::catch_unwind(|| model::Model::load(path, threads))
+                .unwrap_or(Err(model::Error::Format));
+            if tx.send(result).is_ok() {
+                PostMessageW(hwnd as HWND, MODEL_READY, 0, 0);
+            }
+        });
+    }
+    unsafe fn model_ready(&self) {
+        let result = self
+            .pending
+            .borrow()
+            .as_ref()
+            .and_then(|rx| rx.try_recv().ok());
+        let Some(result) = result else { return };
+        self.pending.take();
+        let status = result.and_then(|model| self.models.activate(model));
+        self.layout();
+        if let Err(error) = status {
+            win::message(
+                &format!(
+                    "{}\n\n{}",
+                    error.message(),
+                    tr("مدل فعلی تغییر نکرد.", "The current model is unchanged.")
+                ),
+                true,
+            );
+        }
+    }
     pub fn show(&self, tab: usize) {
-        self.page.set(tab.min(2));
+        self.page.set(tab.min(3));
         unsafe {
             self.layout();
             ShowWindow(self.hwnd, SW_RESTORE);
@@ -262,23 +352,27 @@ impl Panel {
         if !old.is_null() {
             DeleteObject(old);
         }
-        SetWindowTextW(self.hwnd, wide(tr("راست گفته", "RustGofteh")).as_ptr());
+        SetWindowTextW(self.hwnd, wide(tr("راست‌گفته", "RustGofteh")).as_ptr());
         self.button(10, tr("English", "فارسی"), [456, 19, 96, 34]);
         for (i, s) in [
             tr("دیکته", "Dictation"),
             tr("تاریخچه", "History"),
             tr("تنظیمات", "Settings"),
+            tr("مدل گفتار", "Model"),
         ]
         .iter()
         .enumerate()
         {
-            self.button(11 + i as i32, s, [28 + i as i32 * 178, 74, 168, 38]);
+            self.button(TABS[i], s, [28 + i as i32 * 133, 74, 125, 38]);
         }
         match self.page.get() {
             0 => {
                 self.button(14, "فارسی", [342, 318, 102, 36]);
                 self.button(15, "English", [450, 318, 102, 36]);
-                self.button(16, tr("صفحهٔ مدل", "Model card"), [420, 375, 132, 36]);
+                let active = self.models.current();
+                EnableWindow(GetDlgItem(self.hwnd, 14), active.fa as i32);
+                EnableWindow(GetDlgItem(self.hwnd, 15), active.en as i32);
+                self.button(37, tr("تغییر مدل", "Change model"), [420, 375, 132, 36]);
             }
             1 => {
                 let h = self.history.borrow();
@@ -315,6 +409,30 @@ impl Panel {
                     self.button(17, tr("کپی متن", "Copy text"), [28, 388, 145, 36]);
                     self.button(18, tr("پاک کردن همه", "Clear all"), [407, 388, 145, 36]);
                 }
+            }
+            3 => {
+                let busy = self.pending.borrow().is_some();
+                self.button(
+                    BROWSE,
+                    tr("انتخاب فایل مدل", "Choose model file"),
+                    [28, 264, 255, 40],
+                );
+                self.button(
+                    RESTORE,
+                    tr("بازگشت به مدل داخلی", "Restore bundled model"),
+                    [295, 264, 257, 40],
+                );
+                EnableWindow(GetDlgItem(self.hwnd, BROWSE), (!busy) as i32);
+                EnableWindow(
+                    GetDlgItem(self.hwnd, RESTORE),
+                    (!busy && self.models.current().path.is_some()) as i32,
+                );
+                self.button(16, "Shenava Rizeh  ·  Reza2kn", [28, 382, 255, 34]);
+                self.button(
+                    38,
+                    tr("مدل‌های tinyasr", "tinyasr models"),
+                    [295, 382, 257, 34],
+                );
             }
             _ => {
                 let combo = self.control(
@@ -401,12 +519,34 @@ impl Panel {
                 EN.fetch_xor(true, Relaxed);
             }
             11..=13 => self.page.set((id - 11) as usize),
-            14 | 15 => SPEECH_EN.store(id == 15, Relaxed),
-            16 => {
+            14 | 15 => {
+                let active = self.models.current();
+                if (id == 14 && !active.fa) || (id == 15 && !active.en) {
+                    return;
+                }
+                SPEECH_EN.store(id == 15, Relaxed)
+            }
+            MODEL_TAB | 37 => self.page.set(3),
+            BROWSE => {
+                if let Some(path) = choose_model(self.hwnd) {
+                    self.load_model(Some(path));
+                }
+                return;
+            }
+            RESTORE => {
+                self.load_model(None);
+                return;
+            }
+            16 | 38 => {
+                let url = if id == 16 {
+                    "https://huggingface.co/Reza2kn/Shenava-Rizeh-v1.6"
+                } else {
+                    "https://github.com/dkaraush/tinyasr"
+                };
                 ShellExecuteW(
                     self.hwnd,
                     wide("open").as_ptr(),
-                    wide("https://huggingface.co/Reza2kn/Shenava-Rizeh-v1.6").as_ptr(),
+                    wide(url).as_ptr(),
                     null(),
                     null(),
                     SW_SHOWNORMAL,
@@ -578,7 +718,7 @@ impl Panel {
             wide(s).as_ptr(),
             -1,
             &mut r,
-            DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | align | dir,
+            DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS | align | dir,
         );
         SelectObject(dc, prev);
         DeleteObject(font);
@@ -605,11 +745,15 @@ impl Panel {
         let len = GetWindowTextW(d.hwndItem, buf.as_mut_ptr(), 160);
         let label = String::from_utf16_lossy(&buf[..len as usize]);
         let id = d.CtlID;
-        let main = id == self.page.get() as u32 + 11
-            || id == 14 + SPEECH_EN.load(Relaxed) as u32
-            || id == 17;
+        let main = id == TABS[self.page.get()] as u32
+            || (matches!(id, 14 | 15)
+                && id == 14 + (self.models.current().language() == "en") as u32)
+            || id == 17
+            || id == BROWSE as u32;
         let enabled = label.ends_with("On") || label.ends_with("روشن");
-        let (bg, fg) = if d.itemState & ODS_SELECTED != 0 {
+        let (bg, fg) = if d.itemState & ODS_DISABLED != 0 {
+            (SOFT, 0xaa988b)
+        } else if d.itemState & ODS_SELECTED != 0 {
             (INK, WHITE)
         } else if main {
             (ACCENT, WHITE)
@@ -638,21 +782,21 @@ impl Panel {
         let mut client = std::mem::zeroed();
         GetClientRect(self.hwnd, &mut client);
         FillRect(dc, &client, GetStockObject(WHITE_BRUSH) as _);
-        let icon = LoadIconW(GetModuleHandleW(null()), 1 as _);
+        let icon = self.icons.get()[2];
         DrawIconEx(
             dc,
-            self.x(28, 42),
-            self.px(15),
+            self.x(27, 48),
+            self.px(12),
             icon,
-            self.px(42),
-            self.px(42),
+            self.px(48),
+            self.px(48),
             0,
             null_mut(),
             DI_NORMAL,
         );
         label(
             [82, 8, 295, 32],
-            tr("راست گفته", "RustGofteh"),
+            tr("راست‌گفته", "RustGofteh"),
             22,
             INK,
             true,
@@ -703,7 +847,7 @@ impl Panel {
                 );
                 label(
                     [28, 370, 380, 25],
-                    "Shenava Rizeh v1.6  ·  Reza2kn",
+                    self.models.current().name(),
                     16,
                     INK,
                     true,
@@ -757,6 +901,45 @@ impl Panel {
                     );
                 }
             }
+            3 => {
+                let active = self.models.current();
+                self.round(dc, self.rect([28, 133, 524, 115]), PALE);
+                let caption = if self.pending.borrow().is_some() {
+                    tr("در حال بررسی مدل…", "Checking model…")
+                } else if active.path.is_none() {
+                    tr("مدل داخلی فعال است", "Bundled model active")
+                } else {
+                    tr("مدل محلی فعال است", "Local model active")
+                };
+                center([40, 140, 500, 27], caption, 15, GREEN, true);
+                center([39, 169, 502, 36], active.name(), 20, INK, true);
+                let langs = match (active.fa, active.en) {
+                    (true, true) => tr("فارسی و انگلیسی", "Persian and English"),
+                    (true, false) => tr("فقط فارسی", "Persian only"),
+                    _ => tr("فقط انگلیسی", "English only"),
+                };
+                center([40, 207, 500, 28], langs, 15, MUTED, false);
+                center(
+                    [25, 315, 530, 30],
+                    tr(
+                        "فایل معتبر با پسوند \u{200e}.tzf یا \u{200e}.tzf.gz را انتخاب کنید.",
+                        "Choose a trusted tinyasr model (.tzf or .tzf.gz).",
+                    ),
+                    15,
+                    INK,
+                    false,
+                );
+                center(
+                    [22, 343, 536, 27],
+                    tr(
+                        "فایل را جابه‌جا نکنید. برنامه در اجرای بعدی دوباره آن را می‌خواند.",
+                        "Keep the file in place. It is loaded again at startup.",
+                    ),
+                    14,
+                    MUTED,
+                    false,
+                );
+            }
             _ => {
                 label(
                     [28, 126, 151, 34],
@@ -781,7 +964,7 @@ impl Panel {
         center(
             [118, 440, 434, 38],
             tr(
-                "با بستن پنجره، راست گفته کنار ساعت فعال می‌ماند.",
+                "با بستن پنجره، راست‌گفته کنار ساعت فعال می‌ماند.",
                 "Closing this window keeps RustGofteh in the tray.",
             ),
             14,
@@ -823,11 +1006,13 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
                 PostMessageW(hwnd, ACTION, w & 0xffff, 0);
             }
         }
+        MODEL_READY => ui.model_ready(),
         ACTION => ui.act(w as i32),
         OPEN => ui.show(w),
         WM_DPICHANGED if l != 0 => {
             let r = &*(l as *const RECT);
             ui.scale.set((w & 0xffff) as f32 / 96.);
+            ui.refresh_icons();
             SetWindowPos(
                 hwnd,
                 null_mut(),

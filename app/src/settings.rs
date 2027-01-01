@@ -34,7 +34,7 @@ fn path(name: &str) -> io::Result<PathBuf> {
     Ok(dir.join(name))
 }
 
-fn write(name: &str, data: &[u8]) -> io::Result<()> {
+pub fn write(name: &str, data: &[u8]) -> io::Result<()> {
     let dest = path(name)?;
     let temp = dest.with_extension("tmp");
     fs::write(&temp, data)?;

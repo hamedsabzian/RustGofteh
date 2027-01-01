@@ -1,4 +1,4 @@
-# ساخت راست گفته در ویندوز
+# ساخت راست‌گفته در ویندوز
 
 برای استفادهٔ معمولی [نصب‌کننده](https://github.com/hamedsabzian/RustGofteh/releases/latest/download/RustGofteh-Setup.exe) کافی است.
 

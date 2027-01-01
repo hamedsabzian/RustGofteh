@@ -5,6 +5,7 @@
 #![cfg(windows)]
 #![windows_subsystem = "windows"]
 
+mod model;
 mod panel;
 mod settings;
 use settings::tr;
@@ -469,67 +470,51 @@ fn one_spacing(text: &str) -> String {
 
 /// Recognizes each hold of the hotkey while it lasts (the words go to the live text window) and puts the final
 /// text into the focused window, until there is nothing more to wait for.
-fn recognize(options: Options, app: Arc<App>, rx: Receiver<Live>) {
-    let mut loaded = match tinyasr::Models::load(tinyasr::Files {
-        asr: RIZEH,
-        vad: SILERO_VAD,
-    }) {
-        Ok(models) => models,
-        Err(what) => {
-            win::log(&format!(
-                "the model inside the program cannot be loaded: {what}"
-            ));
-            win::message(
-                tr(
-                    "مدل گفتار بارگیری نشد. برنامه را دوباره نصب کنید.",
-                    "Could not load the speech model. Please reinstall RustGofteh.",
-                ),
-                true,
-            );
-            unsafe { PostThreadMessageW(app.main_thread.load(Ordering::Relaxed), WM_QUIT, 0, 0) };
-            return;
-        }
-    };
-    loaded.set_threads(options.threads);
-    let models = &loaded; // the recognizer only reads it from here on
-    let mut run: Option<Run> = None;
+fn recognize(options: Options, app: Arc<App>, rx: Receiver<Live>, models: Arc<model::Store>) {
     while let Ok(message) = rx.recv() {
-        // An internal error in one recording must not end this thread: the next one gets its chance.
-        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match message {
-            Live::Begin => {
-                run = match Run::start(models, &options, settings::language()) {
-                    Ok(run) => Some(run),
-                    Err(what) => {
-                        win::log(&format!("the live recognizer cannot start: {what}"));
-                        app.overlay(overlay::Command::Hide);
-                        app.report_once(
-                            tr(
-                                "تشخیص گفتار شروع نشد.",
-                                "Could not start speech recognition.",
-                            )
-                            .into(),
-                        );
-                        None
-                    }
-                };
-            }
-            Live::Audio(piece) => {
-                if let Some(run) = run.as_mut() {
-                    if run.hear(&piece) && app.live_text() {
-                        app.overlay(overlay::Command::Text(run.shown.clone()));
-                    }
+        if !matches!(message, Live::Begin) {
+            continue;
+        }
+        let active = models.current();
+        // A recording keeps the original model even if the UI loads another one.
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let mut run = match Run::start(&active.engine, &options, active.language()) {
+                Ok(run) => run,
+                Err(what) => {
+                    win::log(&format!("the live recognizer cannot start: {what}"));
+                    app.overlay(overlay::Command::Hide);
+                    app.report_once(
+                        tr(
+                            "تشخیص گفتار شروع نشد.",
+                            "Could not start speech recognition.",
+                        )
+                        .into(),
+                    );
+                    return;
                 }
-            }
-            Live::End {
-                cancelled,
-                samples,
-                peak,
-            } => {
-                if let Some(run) = run.take() {
-                    put_text(run, &options, &app, cancelled, samples, peak);
+            };
+            for piece in &rx {
+                match piece {
+                    Live::Audio(data) => {
+                        if run.hear(&data) && app.live_text() {
+                            app.overlay(overlay::Command::Text(run.shown.clone()));
+                        }
+                    }
+                    Live::End {
+                        cancelled,
+                        samples,
+                        peak,
+                    } => {
+                        put_text(run, &options, &app, cancelled, samples, peak);
+                        break;
+                    }
+                    Live::Begin => unreachable!("one microphone stream at a time"),
                 }
             }
         }));
+        if result.is_err() {
+            app.overlay(overlay::Command::Hide)
+        }
     }
 }
 
@@ -672,6 +657,13 @@ fn main() {
     if options.mode == Mode::Paste {
         app.toggles.paste.store(true, Ordering::Relaxed);
     }
+    let models = match model::Store::startup(options.threads) {
+        Ok(store) => Arc::new(store),
+        Err(err) => {
+            win::message(err.message(), true);
+            return;
+        }
+    };
     let background = options.background || options.dry_run;
     app.main_thread
         .store(unsafe { GetCurrentThreadId() }, Ordering::Relaxed);
@@ -692,7 +684,8 @@ fn main() {
     let listener_app = Arc::clone(&app);
     let listener = std::thread::spawn(move || listen(listener_app, signal_rx, live_tx));
     let worker_app = Arc::clone(&app);
-    let worker = std::thread::spawn(move || recognize(options, worker_app, live_rx));
+    let worker_models = models.clone();
+    let worker = std::thread::spawn(move || recognize(options, worker_app, live_rx, worker_models));
     // `--stop` from another copy: this one ends (the handle travels as a number: a raw pointer cannot cross threads)
     let (stop_event, main_thread) = (instance.stop_event() as isize, unsafe {
         GetCurrentThreadId()
@@ -718,6 +711,7 @@ fn main() {
         hotkey_text.clone(),
         shortcut,
         hook.updates.clone(),
+        models,
         persist,
         tray.is_some(),
     );
