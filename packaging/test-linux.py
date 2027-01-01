@@ -8,7 +8,7 @@ import tempfile
 assert os.environ["PULSE_SOURCE"] == "dictation.monitor"
 with tempfile.TemporaryDirectory() as config:
     os.environ["XDG_CONFIG_HOME"] = config
-    module = runpy.run_path("/usr/bin/rustgofteh")
+    module = runpy.run_path("/usr/bin/rustgofteh", run_name="rustgofteh")
     GLib = module["GLib"]
     app = module["Desktop"]()
 

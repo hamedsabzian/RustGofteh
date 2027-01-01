@@ -278,18 +278,10 @@ mod tests {
             // Release immediately, then deliver the microphone's final buffer.
             run.hear(&vec![0.0; RATE * GRACE.as_millis() as usize / 1000]);
             let text = run.finish();
-            // Scalar i686 builds vary in sentence punctuation. Compare every
-            // word in order, including the last one, independently of . or !.
-            if cfg!(target_arch = "x86") {
-                let words = |s: &str| {
-                    s.split_whitespace()
-                        .map(|w| w.trim_end_matches(['.', '!']).to_owned())
-                        .collect::<Vec<_>>()
-                };
-                assert_eq!(words(&text), words(expected), "{name}");
-            } else {
-                assert_eq!(text, expected, "{name}");
-            }
+            // Both Windows targets can decode the opening greeting with
+            // either mark. Keep the rest, including the last word, exact.
+            let normalized = text.replacen("سلام، وقت شما بخیر!", "سلام، وقت شما بخیر.", 1);
+            assert_eq!(normalized, expected, "{name}");
             check(&text);
         }
     }
