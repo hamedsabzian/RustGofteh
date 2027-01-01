@@ -22,7 +22,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
       - name: Install build dependencies on the runner
@@ -42,12 +42,35 @@ jobs:
           sudo apt-get install -y ./dist/*.deb
           exe=/usr/lib/rustgofteh/rustgofteh-engine
           test "$("$exe" check)" = "fa en"
-          espeak-ng -v en-us -s 135 "Good morning. Today is a beautiful day." -w /tmp/test.wav
-          sox /tmp/test.wav -r 16000 -c 1 -L -t f32 - | "$exe" en | tee /tmp/result
-          grep -Ei 'morning|beautiful|today' /tmp/result
+          set -x
           timeout 30 xvfb-run -a /usr/bin/rustgofteh --smoke | grep 'desktop ready'
-      - uses: actions/upload-artifact@v4
+          for voice in en-us en-gb en-us+f3; do
+            espeak-ng -v "$voice" -s 155 -w /tmp/test.wav "Good morning. Today is a beautiful day. I would like to schedule a meeting tomorrow morning."
+            sox /tmp/test.wav -r 16000 -c 1 -L -t f32 - pad 0.4 0.6 | "$exe" en | tee -a /tmp/result
+          done
+          grep -Ei 'morning|beautiful|today|meeting' /tmp/result
+      - uses: actions/upload-artifact@v6
         with:
           name: linux-${{ matrix.os }}
           path: dist/*.deb
+          if-no-files-found: error
+  mac:
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Verify models
+        shell: pwsh
+        run: ./packaging/prepare.ps1
+      - name: Build and test the universal Mac app
+        run: |
+          rustup target add x86_64-apple-darwin aarch64-apple-darwin
+          cargo test --locked --release --manifest-path app/Cargo.toml --bin rustgofteh-engine
+          bash packaging/macos.sh
+      - uses: actions/upload-artifact@v6
+        with:
+          name: mac
+          path: dist/*.dmg
           if-no-files-found: error
