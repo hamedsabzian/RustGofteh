@@ -1,0 +1,761 @@
+//! Main window. Child buttons remain native keyboard and accessibility targets.
+//! Model results reach this thread via a queue, never as pointers in window messages.
+use crate::{
+    input,
+    settings::{self, tr, History, EN, SPEECH_EN},
+    tray::Toggles,
+    win::{self, wide},
+};
+use std::{
+    cell::{Cell, RefCell},
+    ptr::{null, null_mut},
+    rc::Rc,
+    sync::{
+        atomic::{AtomicIsize, Ordering::Relaxed},
+        Arc,
+    },
+};
+use windows_sys::Win32::{
+    Foundation::*,
+    Graphics::Gdi::*,
+    System::LibraryLoader::GetModuleHandleW,
+    UI::{
+        Controls::{DRAWITEMSTRUCT, ODS_FOCUS, ODS_SELECTED},
+        Input::KeyboardAndMouse::SetFocus,
+        Shell::ShellExecuteW,
+        WindowsAndMessaging::*,
+    },
+};
+
+const CLASS: &str = "GoftNegar.Desktop";
+pub const RECENT: u32 = WM_APP + 30;
+const OPEN: u32 = RECENT + 1;
+const ACTION: u32 = RECENT + 2;
+const WIDTH: i32 = 580;
+const HEIGHT: i32 = 490;
+const INK: u32 = 0x412419;
+const MUTED: u32 = 0x805e51;
+const ACCENT: u32 = 0xd44730;
+const PALE: u32 = 0xfff3ed;
+const WHITE: u32 = 0xffffff;
+const SOFT: u32 = 0xf9f6f3;
+const GREEN: u32 = 0x647b06;
+const LIST: i32 = 30;
+const PREVIEW: i32 = 31;
+static HANDLE: AtomicIsize = AtomicIsize::new(0);
+thread_local! {static PANEL:RefCell<Option<Rc<Panel>>>=const{RefCell::new(None)};}
+
+pub fn is_foreground() -> bool {
+    let h = HANDLE.load(Relaxed);
+    h != 0 && unsafe { GetForegroundWindow() as isize == h }
+}
+pub fn reopen() {
+    unsafe {
+        let h = FindWindowW(wide(CLASS).as_ptr(), null());
+        if !h.is_null() {
+            ShowWindowAsync(h, SW_RESTORE);
+            SetForegroundWindow(h);
+            PostMessageW(h, OPEN, 0, 0);
+        }
+    }
+}
+pub fn open(tab: usize) {
+    let h = HANDLE.load(Relaxed) as HWND;
+    if !h.is_null() {
+        unsafe {
+            PostMessageW(h, OPEN, tab, 0);
+        }
+    }
+}
+fn storage_error() {
+    win::message(
+        tr(
+            "خواندن یا ذخیرهٔ اطلاعات محلی ممکن نشد. فضای دیسک و دسترسی حساب را بررسی کنید.",
+            "Couldn't read or save local data. Check disk space and account permissions.",
+        ),
+        true,
+    )
+}
+pub struct Panel {
+    hwnd: HWND,
+    scale: Cell<f32>,
+    page: Cell<usize>,
+    controls: RefCell<Vec<HWND>>,
+    font: Cell<HFONT>,
+    toggles: Arc<Toggles>,
+    history: RefCell<History>,
+    hotkey: String,
+    tray: bool,
+}
+impl Panel {
+    pub fn create(
+        toggles: Arc<Toggles>,
+        keys: String,
+        persist: bool,
+        tray: bool,
+    ) -> Option<Rc<Self>> {
+        let history = if persist {
+            History::read().unwrap_or_else(|_| {
+                storage_error();
+                History::default()
+            })
+        } else {
+            History::default()
+        };
+        let scale = win::system_dpi() as f32 / 96.;
+        let hotkey = keys
+            .split('+')
+            .map(|k| match k {
+                "alt" => "Alt",
+                "win" => "Win",
+                "ctrl" => "Ctrl",
+                "shift" => "Shift",
+                other => other,
+            })
+            .collect::<Vec<_>>()
+            .join(" + ");
+        unsafe {
+            let class = wide(CLASS);
+            let instance = GetModuleHandleW(null());
+            let wc = WNDCLASSEXW {
+                cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
+                lpfnWndProc: Some(proc),
+                hInstance: instance,
+                hCursor: LoadCursorW(null_mut(), IDC_ARROW),
+                hIcon: LoadIconW(instance, 1 as _),
+                lpszClassName: class.as_ptr(),
+                ..std::mem::zeroed()
+            };
+            if RegisterClassExW(&wc) == 0 {
+                return None;
+            }
+            let style = WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN;
+            let mut work: RECT = std::mem::zeroed();
+            SystemParametersInfoW(SPI_GETWORKAREA, 0, (&mut work as *mut RECT).cast(), 0);
+            let scale = scale
+                .min((work.bottom - work.top - 55) as f32 / HEIGHT as f32)
+                .min((work.right - work.left - 24) as f32 / WIDTH as f32)
+                .max(0.7);
+            let mut r = RECT {
+                left: 0,
+                top: 0,
+                right: (WIDTH as f32 * scale).round() as i32,
+                bottom: (HEIGHT as f32 * scale).round() as i32,
+            };
+            AdjustWindowRect(&mut r, style, 0);
+            let (w, h) = (r.right - r.left, r.bottom - r.top);
+            let hwnd = CreateWindowExW(
+                0,
+                class.as_ptr(),
+                wide("GoftNegar").as_ptr(),
+                style,
+                (work.right + work.left - w) / 2,
+                (work.bottom + work.top - h) / 2,
+                w,
+                h,
+                null_mut(),
+                null_mut(),
+                instance,
+                null(),
+            );
+            if hwnd.is_null() {
+                return None;
+            }
+            let ui = Rc::new(Panel {
+                hwnd,
+                page: Cell::new(0),
+                scale: Cell::new(scale),
+                controls: RefCell::default(),
+                font: Cell::new(null_mut()),
+                toggles,
+                history: RefCell::new(history),
+                hotkey,
+                tray,
+            });
+            PANEL.with(|p| *p.borrow_mut() = Some(ui.clone()));
+            HANDLE.store(hwnd as isize, Relaxed);
+            Some(ui)
+        }
+    }
+    pub fn show(&self, tab: usize) {
+        self.page.set(tab.min(2));
+        unsafe {
+            self.layout();
+            ShowWindow(self.hwnd, SW_RESTORE);
+            SetForegroundWindow(self.hwnd);
+        }
+    }
+    pub fn handle(&self, msg: &MSG) -> bool {
+        unsafe {
+            (msg.hwnd == self.hwnd || IsChild(self.hwnd, msg.hwnd) != 0)
+                && IsDialogMessageW(self.hwnd, msg) != 0
+        }
+    }
+    pub fn add(&self, text: String) {
+        let mut h = self.history.borrow_mut();
+        h.add(text);
+        let failed = h.persistent && h.flush().is_err();
+        drop(h);
+        if failed {
+            storage_error()
+        }
+        if self.page.get() == 1 || is_foreground() {
+            self.page.set(1);
+            unsafe {
+                self.layout();
+            }
+        }
+    }
+    fn px(&self, x: i32) -> i32 {
+        (x as f32 * self.scale.get()).round() as i32
+    }
+    fn x(&self, x: i32, w: i32) -> i32 {
+        self.px(if EN.load(Relaxed) { x } else { WIDTH - w - x })
+    }
+    unsafe fn make_font(&self, size: i32, bold: bool) -> HFONT {
+        CreateFontW(
+            -self.px(size),
+            0,
+            0,
+            0,
+            if bold { 650 } else { 400 },
+            0,
+            0,
+            0,
+            DEFAULT_CHARSET as u32,
+            0,
+            0,
+            CLEARTYPE_QUALITY as u32,
+            0,
+            wide("Segoe UI").as_ptr(),
+        )
+    }
+    unsafe fn control(&self, id: i32, kind: &str, caption: &str, style: u32, r: [i32; 4]) -> HWND {
+        let [x, y, w, h] = r;
+        let child = CreateWindowExW(
+            if kind != "BUTTON" && !EN.load(Relaxed) {
+                WS_EX_RTLREADING | WS_EX_RIGHT
+            } else {
+                0
+            },
+            wide(kind).as_ptr(),
+            wide(caption).as_ptr(),
+            WS_CHILD | WS_VISIBLE | WS_TABSTOP | style,
+            self.x(x, w),
+            self.px(y),
+            self.px(w),
+            self.px(h),
+            self.hwnd,
+            id as _,
+            GetModuleHandleW(null()),
+            null(),
+        );
+        SendMessageW(child, WM_SETFONT, self.font.get() as _, 0);
+        self.controls.borrow_mut().push(child);
+        child
+    }
+    unsafe fn button(&self, id: i32, s: &str, r: [i32; 4]) {
+        self.control(id, "BUTTON", s, BS_OWNERDRAW as u32, r);
+    }
+    unsafe fn layout(&self) {
+        for child in self.controls.take() {
+            DestroyWindow(child);
+        }
+        let old = self.font.replace(self.make_font(16, false));
+        if !old.is_null() {
+            DeleteObject(old);
+        }
+        SetWindowTextW(self.hwnd, wide(tr("گفت‌نگار", "GoftNegar")).as_ptr());
+        self.button(10, tr("English", "فارسی"), [456, 19, 96, 34]);
+        for (i, s) in [
+            tr("دیکته", "Dictation"),
+            tr("تاریخچه", "History"),
+            tr("تنظیمات", "Settings"),
+        ]
+        .iter()
+        .enumerate()
+        {
+            self.button(11 + i as i32, s, [28 + i as i32 * 178, 74, 168, 38]);
+        }
+        match self.page.get() {
+            0 => {
+                self.button(14, "فارسی", [342, 318, 102, 36]);
+                self.button(15, "English", [450, 318, 102, 36]);
+                self.button(16, tr("صفحهٔ مدل", "Model card"), [420, 375, 132, 36]);
+            }
+            1 => {
+                let h = self.history.borrow();
+                if !h.entries.is_empty() {
+                    let list = self.control(
+                        LIST,
+                        "LISTBOX",
+                        "",
+                        WS_VSCROLL | WS_BORDER | (LBS_NOTIFY | LBS_NOINTEGRALHEIGHT) as u32,
+                        [28, 160, 524, 126],
+                    );
+                    for (time, text) in &h.entries {
+                        let preview: String = text.chars().take(45).collect();
+                        let row = if preview
+                            .chars()
+                            .any(|c| ('\u{600}'..='\u{6ff}').contains(&c))
+                        {
+                            format!("\u{200e}{time}    \u{200f}{preview}")
+                        } else {
+                            format!("\u{200e}{time}    {preview}\u{200e}")
+                        };
+                        SendMessageW(list, LB_ADDSTRING, 0, wide(&row).as_ptr() as isize);
+                    }
+                    SendMessageW(list, LB_SETCURSEL, 0, 0);
+                    self.control(
+                        PREVIEW,
+                        "EDIT",
+                        &h.entries[0].1,
+                        WS_VSCROLL
+                            | WS_BORDER
+                            | (ES_MULTILINE | ES_AUTOVSCROLL | ES_READONLY) as u32,
+                        [28, 298, 524, 78],
+                    );
+                    self.button(17, tr("کپی متن", "Copy text"), [28, 388, 145, 36]);
+                    self.button(18, tr("پاک کردن همه", "Clear all"), [407, 388, 145, 36]);
+                }
+            }
+            _ => {
+                for (i, (name, active)) in [
+                    (
+                        tr("نمایش متن هنگام صحبت", "Show live text"),
+                        self.toggles.live.load(Relaxed),
+                    ),
+                    (
+                        tr("صدای شروع و پایان", "Play start and finish sounds"),
+                        self.toggles.beeps.load(Relaxed),
+                    ),
+                    (
+                        tr("جای‌گذاری متن با Ctrl + V", "Paste using Ctrl + V"),
+                        self.toggles.paste.load(Relaxed),
+                    ),
+                    (
+                        tr("اجرا با شروع ویندوز", "Start with Windows"),
+                        win::autostart_enabled(),
+                    ),
+                    (
+                        tr("نگهداری تاریخچه پس از خروج", "Keep history after quitting"),
+                        self.history.borrow().persistent,
+                    ),
+                ]
+                .iter()
+                .enumerate()
+                {
+                    let state = if *active {
+                        tr("روشن", "On")
+                    } else {
+                        tr("خاموش", "Off")
+                    };
+                    self.button(
+                        20 + i as i32,
+                        &format!("{name}    ·    {state}"),
+                        [28, 133 + i as i32 * 49, 524, 42],
+                    );
+                }
+            }
+        }
+        self.button(25, tr("خروج", "Quit"), [28, 444, 78, 30]);
+        InvalidateRect(self.hwnd, null(), 1);
+    }
+    unsafe fn selected(&self) -> Option<String> {
+        let i = SendDlgItemMessageW(self.hwnd, LIST, LB_GETCURSEL, 0, 0);
+        self.history
+            .borrow()
+            .entries
+            .get(i as usize)
+            .map(|e| e.1.clone())
+    }
+    unsafe fn act(&self, id: i32) {
+        match id {
+            10 => {
+                EN.fetch_xor(true, Relaxed);
+            }
+            11..=13 => self.page.set((id - 11) as usize),
+            14 | 15 => SPEECH_EN.store(id == 15, Relaxed),
+            16 => {
+                ShellExecuteW(
+                    self.hwnd,
+                    wide("open").as_ptr(),
+                    wide("https://huggingface.co/Reza2kn/Shenava-Rizeh-v1.6").as_ptr(),
+                    null(),
+                    null(),
+                    SW_SHOWNORMAL,
+                );
+                return;
+            }
+            17 => {
+                if let Some(text) = self.selected() {
+                    if input::copy(self.hwnd, &text) {
+                        SetDlgItemTextW(self.hwnd, id, wide(tr("کپی شد", "Copied")).as_ptr());
+                    } else {
+                        win::message(tr("کپی انجام نشد.", "Clipboard unavailable."), true)
+                    }
+                }
+                return;
+            }
+            18 => {
+                if MessageBoxW(
+                    self.hwnd,
+                    wide(tr("همهٔ متن‌های تاریخچه پاک شوند؟", "Delete all history?")).as_ptr(),
+                    wide("GoftNegar").as_ptr(),
+                    MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION,
+                ) != IDYES
+                {
+                    return;
+                }
+                let mut history = self.history.borrow_mut();
+                history.entries.clear();
+                let err = history.flush().is_err();
+                drop(history);
+                if err {
+                    storage_error()
+                }
+            }
+            20 => {
+                self.toggles.live.fetch_xor(true, Relaxed);
+            }
+            21 => {
+                self.toggles.beeps.fetch_xor(true, Relaxed);
+            }
+            22 => {
+                self.toggles.paste.fetch_xor(true, Relaxed);
+            }
+            23 => {
+                if !win::set_autostart(!win::autostart_enabled()) {
+                    win::message(
+                        tr(
+                            "تغییر اجرای خودکار ممکن نشد.",
+                            "Could not change startup settings.",
+                        ),
+                        true,
+                    )
+                }
+            }
+            24 => {
+                let mut h = self.history.borrow_mut();
+                h.persistent = !h.persistent;
+                if h.flush().is_err() {
+                    h.persistent = !h.persistent;
+                    drop(h);
+                    storage_error();
+                    return;
+                }
+            }
+            25 => {
+                PostQuitMessage(0);
+                return;
+            }
+            LIST => {
+                if let Some(text) = self.selected() {
+                    SetDlgItemTextW(self.hwnd, PREVIEW, wide(&text).as_ptr());
+                    SetDlgItemTextW(self.hwnd, 17, wide(tr("کپی متن", "Copy text")).as_ptr());
+                }
+                return;
+            }
+            2 => {
+                PostMessageW(self.hwnd, WM_CLOSE, 0, 0);
+                return;
+            }
+            _ => return,
+        }
+        if matches!(id, 10 | 14 | 15 | 20..=24)
+            && settings::save(&self.toggles, self.history.borrow().persistent).is_err()
+        {
+            storage_error()
+        }
+        self.layout();
+        SetFocus(GetDlgItem(self.hwnd, id));
+    }
+
+    unsafe fn rect(&self, r: [i32; 4]) -> RECT {
+        let [x, y, w, h] = r;
+        let left = self.x(x, w);
+        RECT {
+            left,
+            top: self.px(y),
+            right: left + self.px(w),
+            bottom: self.px(y + h),
+        }
+    }
+    unsafe fn text(
+        &self,
+        dc: HDC,
+        mut r: RECT,
+        s: &str,
+        size: i32,
+        color: u32,
+        bold: bool,
+        center: bool,
+    ) {
+        let font = self.make_font(size, bold);
+        let prev = SelectObject(dc, font);
+        SetTextColor(dc, color);
+        SetBkMode(dc, TRANSPARENT as i32);
+        let align = if center {
+            DT_CENTER
+        } else if EN.load(Relaxed) {
+            DT_LEFT
+        } else {
+            DT_RIGHT
+        };
+        let dir = if s
+            .chars()
+            .find(|c| c.is_alphabetic())
+            .is_some_and(|c| ('\u{600}'..='\u{6ff}').contains(&c))
+        {
+            DT_RTLREADING
+        } else {
+            0
+        };
+        DrawTextW(
+            dc,
+            wide(s).as_ptr(),
+            -1,
+            &mut r,
+            DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | align | dir,
+        );
+        SelectObject(dc, prev);
+        DeleteObject(font);
+    }
+    unsafe fn round(&self, dc: HDC, r: RECT, color: u32) {
+        let brush = CreateSolidBrush(color);
+        let old = SelectObject(dc, brush);
+        let pen = SelectObject(dc, GetStockObject(NULL_PEN));
+        RoundRect(
+            dc,
+            r.left,
+            r.top,
+            r.right + 1,
+            r.bottom + 1,
+            self.px(16),
+            self.px(16),
+        );
+        SelectObject(dc, old);
+        SelectObject(dc, pen);
+        DeleteObject(brush);
+    }
+    unsafe fn draw_button(&self, d: &DRAWITEMSTRUCT) {
+        let mut buf = [0u16; 160];
+        let len = GetWindowTextW(d.hwndItem, buf.as_mut_ptr(), 160);
+        let label = String::from_utf16_lossy(&buf[..len as usize]);
+        let id = d.CtlID;
+        let main = id == self.page.get() as u32 + 11
+            || id == 14 + SPEECH_EN.load(Relaxed) as u32
+            || id == 17;
+        let enabled = label.ends_with("On") || label.ends_with("روشن");
+        let (bg, fg) = if d.itemState & ODS_SELECTED != 0 {
+            (INK, WHITE)
+        } else if main {
+            (ACCENT, WHITE)
+        } else if enabled {
+            (0xf2faf0, GREEN)
+        } else if id == 18 {
+            (0xf6f3ff, 0x3635ac)
+        } else {
+            (SOFT, INK)
+        };
+        FillRect(d.hDC, &d.rcItem, GetStockObject(WHITE_BRUSH) as _);
+        self.round(d.hDC, d.rcItem, bg);
+        self.text(d.hDC, d.rcItem, &label, 15, fg, true, true);
+        if d.itemState & ODS_FOCUS != 0 {
+            let mut r = d.rcItem;
+            InflateRect(&mut r, -4, -4);
+            DrawFocusRect(d.hDC, &r);
+        }
+    }
+    unsafe fn draw(&self, dc: HDC) {
+        let label = |r, s: &str, size, color, bold| {
+            self.text(dc, self.rect(r), s, size, color, bold, false)
+        };
+        let center =
+            |r, s: &str, size, color, bold| self.text(dc, self.rect(r), s, size, color, bold, true);
+        let mut client = std::mem::zeroed();
+        GetClientRect(self.hwnd, &mut client);
+        FillRect(dc, &client, GetStockObject(WHITE_BRUSH) as _);
+        let icon = LoadIconW(GetModuleHandleW(null()), 1 as _);
+        DrawIconEx(
+            dc,
+            self.x(28, 42),
+            self.px(15),
+            icon,
+            self.px(42),
+            self.px(42),
+            0,
+            null_mut(),
+            DI_NORMAL,
+        );
+        label([82, 8, 295, 32], tr("گفت‌نگار", "GoftNegar"), 22, INK, true);
+        label(
+            [82, 38, 318, 21],
+            tr("تبدیل گفتار به متن  ·  آفلاین", "Offline voice typing"),
+            14,
+            GREEN,
+            false,
+        );
+        match self.page.get() {
+            0 => {
+                self.round(dc, self.rect([28, 134, 524, 161]), PALE);
+                center(
+                    [38, 148, 504, 31],
+                    tr(
+                        "در محل تایپ کلیک کنید و این دو کلید را نگه دارید",
+                        "Click in a text field and hold these keys",
+                    ),
+                    18,
+                    INK,
+                    true,
+                );
+                center([38, 185, 504, 53], &self.hotkey, 34, ACCENT, true);
+                center(
+                    [34, 246, 512, 32],
+                    tr(
+                        "صحبت کنید و کلیدها را رها کنید تا متن تایپ شود.",
+                        "Speak, then release the keys to type.",
+                    ),
+                    16,
+                    INK,
+                    false,
+                );
+                label(
+                    [28, 315, 305, 38],
+                    tr("زبان گفتار", "Spoken language"),
+                    17,
+                    INK,
+                    true,
+                );
+                label(
+                    [28, 370, 380, 25],
+                    "Shenava Rizeh v1.6  ·  Reza2kn",
+                    16,
+                    INK,
+                    true,
+                );
+                label(
+                    [28, 395, 380, 21],
+                    "tinyasr  ·  dkaraush      /      Silero VAD",
+                    13,
+                    MUTED,
+                    false,
+                );
+            }
+            1 => {
+                let h = self.history.borrow();
+                label(
+                    [28, 123, 524, 31],
+                    if h.persistent {
+                        tr(
+                            "۵۰ متن آخر روی این دستگاه ذخیره می‌شود.",
+                            "Last 50 texts saved on this PC.",
+                        )
+                    } else {
+                        tr(
+                            "با خروج از برنامه تاریخچه پاک می‌شود.",
+                            "History is cleared when you quit.",
+                        )
+                    },
+                    15,
+                    MUTED,
+                    false,
+                );
+                if h.entries.is_empty() {
+                    self.round(dc, self.rect([28, 164, 524, 248]), SOFT);
+                    center(
+                        [38, 238, 504, 40],
+                        tr("هنوز متنی ثبت نشده", "No dictations yet"),
+                        22,
+                        INK,
+                        true,
+                    );
+                    center(
+                        [38, 283, 504, 33],
+                        &format!(
+                            "{}   ·   {}",
+                            self.hotkey,
+                            tr("برای شروع نگه دارید", "Hold to start")
+                        ),
+                        16,
+                        ACCENT,
+                        true,
+                    );
+                }
+            }
+            _ => {
+                center(
+                    [20, 385, 540, 36],
+                    tr(
+                        "فقط ۵۰ متن آخر نگه داشته می‌شود. صدا ذخیره نمی‌شود.",
+                        "Only the last 50 texts are kept. Audio is never saved.",
+                    ),
+                    15,
+                    MUTED,
+                    false,
+                );
+            }
+        }
+        self.round(dc, self.rect([28, 432, 524, 1]), SOFT);
+        center(
+            [118, 440, 434, 38],
+            tr(
+                "با بستن پنجره، گفت‌نگار کنار ساعت فعال می‌ماند.",
+                "Closing this window keeps GoftNegar in the tray.",
+            ),
+            14,
+            MUTED,
+            false,
+        );
+    }
+}
+
+unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+    let Some(ui) = PANEL.with(|p| p.borrow().clone()) else {
+        return DefWindowProcW(hwnd, msg, w, l);
+    };
+    match msg {
+        WM_CLOSE => {
+            if ui.tray {
+                ShowWindow(hwnd, SW_HIDE);
+            } else {
+                PostQuitMessage(0);
+            }
+        }
+        WM_ERASEBKGND => return 1,
+        WM_PAINT => {
+            let mut ps = std::mem::zeroed();
+            let dc = BeginPaint(hwnd, &mut ps);
+            ui.draw(dc);
+            EndPaint(hwnd, &ps);
+        }
+        WM_DRAWITEM if l != 0 => {
+            ui.draw_button(&*(l as *const DRAWITEMSTRUCT));
+            return 1;
+        }
+        WM_COMMAND => {
+            let code = (w >> 16) as u32;
+            if code == BN_CLICKED || ((w & 0xffff) == LIST as usize && code == LBN_SELCHANGE) {
+                PostMessageW(hwnd, ACTION, w & 0xffff, 0);
+            }
+        }
+        ACTION => ui.act(w as i32),
+        OPEN => ui.show(w),
+        WM_DPICHANGED if l != 0 => {
+            let r = &*(l as *const RECT);
+            ui.scale.set((w & 0xffff) as f32 / 96.);
+            SetWindowPos(
+                hwnd,
+                null_mut(),
+                r.left,
+                r.top,
+                r.right - r.left,
+                r.bottom - r.top,
+                SWP_NOZORDER | SWP_NOACTIVATE,
+            );
+            ui.layout();
+        }
+        _ => return DefWindowProcW(hwnd, msg, w, l),
+    }
+    0
+}

@@ -1,0 +1,24 @@
+# Only public desktop sources belong in this checkout.
+/*
+!/.gitignore
+!/.gitattributes
+!/.github/
+!/app/
+/app/*
+!/app/src/
+!/app/assets/
+!/app/build.rs
+!/app/Cargo.*
+!/docs/
+!/packaging/
+!/licenses/
+!/vendor/
+!/LICENSE
+!/README*.md
+!/THIRD_PARTY.md
+**/*.log
+**/*.env
+**/*.pem
+**/*.key
+**/*.exe
+**/target/

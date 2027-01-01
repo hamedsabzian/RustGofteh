@@ -1,0 +1,43 @@
+[package]
+name = "goftnegar"
+version = "1.0.0"
+edition = "2021"
+publish = false
+autoexamples = false
+license = "GPL-3.0-or-later"
+
+[build-dependencies]
+embedinator = "0.1.0"
+
+[[bin]]
+name = "goftnegar"
+path = "src/main.rs"
+
+[dependencies]
+# The upstream crate, unmodified (snapshot of github.com/dkaraush/tinyasr).
+tinyasr = { path = "../vendor/tinyasr" }
+windows-sys = { version = "0.59", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_Media_Audio",
+    "Win32_System_Com",
+    "Win32_System_DataExchange",
+    "Win32_System_Diagnostics_Debug",
+    "Win32_System_Kernel",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Memory",
+    "Win32_System_Registry",
+    "Win32_Security",
+    "Win32_Security_Cryptography",
+    "Win32_UI_Controls",
+    "Win32_System_Threading",
+    "Win32_System_SystemInformation",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
