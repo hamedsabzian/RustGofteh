@@ -52,10 +52,15 @@ pub fn load(t: &Toggles) -> (bool, usize) {
     let prefs = path("settings.ini")
         .and_then(fs::read_to_string)
         .unwrap_or_default();
+    apply(&prefs, t)
+}
+fn apply(prefs: &str, t: &Toggles) -> (bool, usize) {
     for line in prefs.lines() {
         match line {
             "ui=en" => EN.store(true, Relaxed),
             "voice=en" => SPEECH_EN.store(true, Relaxed),
+            "sound=on" => t.beeps.store(true, Relaxed),
+            "paste=off" => t.paste.store(false, Relaxed),
             "sound=off" => t.beeps.store(false, Relaxed),
             "paste=on" => t.paste.store(true, Relaxed),
             "preview=off" => t.live.store(false, Relaxed),
@@ -176,6 +181,16 @@ fn protect(bytes: &[u8], encrypt: bool) -> io::Result<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn defaults_and_explicit_preferences() {
+        let t = Toggles::default();
+        apply("", &t);
+        assert!(!t.beeps.load(Relaxed) && t.paste.load(Relaxed));
+        apply("sound=on\npaste=off", &t);
+        assert!(t.beeps.load(Relaxed) && !t.paste.load(Relaxed));
+        apply("sound=off\npaste=on", &t);
+        assert!(!t.beeps.load(Relaxed) && t.paste.load(Relaxed));
+    }
     #[test]
     fn saved_shortcut_or_default() {
         assert_eq!(shortcut_index("ui=en\r\nshortcut=ctrl+win\r\n"), 1);

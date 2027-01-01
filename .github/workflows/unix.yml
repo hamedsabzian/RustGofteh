@@ -1,0 +1,53 @@
+name: RustGofteh desktop
+on:
+  push:
+    branches: [main, desktop]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      draft:
+        description: Prepare a draft release with all installers
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+jobs:
+  linux:
+    name: Linux ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-22.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install build dependencies on the runner
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb xauth espeak-ng sox python3-gi gir1.2-gtk-3.0 python3-xlib pulseaudio-utils xdotool
+      - name: Verify models
+        shell: pwsh
+        run: ./packaging/prepare.ps1
+      - name: Test and build the engine
+        run: |
+          cargo test --locked --manifest-path app/Cargo.toml --release --bin rustgofteh-engine
+          cargo build --locked --manifest-path app/Cargo.toml --release --bin rustgofteh-engine
+          bash packaging/linux.sh
+      - name: Install and exercise the desktop and speech engine
+        run: |
+          sudo apt-get install -y ./dist/*.deb
+          exe=/usr/lib/rustgofteh/rustgofteh-engine
+          test "$("$exe" check)" = "fa en"
+          espeak-ng -v en-us -s 135 "Good morning. Today is a beautiful day." -w /tmp/test.wav
+          sox /tmp/test.wav -r 16000 -c 1 -L -t f32 - | "$exe" en | tee /tmp/result
+          grep -Ei 'morning|beautiful|today' /tmp/result
+          timeout 30 xvfb-run -a /usr/bin/rustgofteh --smoke | grep 'desktop ready'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-${{ matrix.os }}
+          path: dist/*.deb
+          if-no-files-found: error

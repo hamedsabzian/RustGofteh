@@ -27,6 +27,16 @@ pub struct Toggles {
     pub live: AtomicBool,
 }
 
+impl Default for Toggles {
+    fn default() -> Self {
+        Self {
+            beeps: AtomicBool::new(false),
+            paste: AtomicBool::new(true),
+            live: AtomicBool::new(true),
+        }
+    }
+}
+
 const WM_TRAY: u32 = WM_APP + 1;
 const ID_EXIT: usize = 4;
 /// A right-to-left menu, for a Persian reader.
@@ -203,7 +213,7 @@ unsafe fn icon(ico: &[u8], size: i32) -> HICON {
     let entry = entries
         .min_by_key(|e| {
             let width = if e[0] == 0 { 256 } else { i32::from(e[0]) };
-            (width < size, (width-size).abs())
+            (width < size, (width - size).abs())
         })
         .expect("the bundled ICO contains images");
     let length = u32::from_le_bytes(entry[8..12].try_into().unwrap());

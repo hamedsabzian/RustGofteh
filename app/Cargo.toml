@@ -1,6 +1,6 @@
 [package]
 name = "rustgofteh"
-version = "1.0.1"
+version = "1.1.0"
 edition = "2021"
 publish = false
 autoexamples = false
@@ -13,10 +13,16 @@ embedinator = "0.1.0"
 name = "RustGofteh"
 path = "src/main.rs"
 
+[[bin]]
+name = "rustgofteh-engine"
+path = "src/worker.rs"
+
 [dependencies]
 flate2 = "1"
 # The upstream crate, unmodified (snapshot of github.com/dkaraush/tinyasr).
 tinyasr = { path = "../vendor/tinyasr" }
+
+[target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.59", features = [
     "Win32_Foundation",
     "Win32_Graphics_Gdi",

@@ -17,7 +17,7 @@ mod tray;
 mod win;
 
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicIsize, AtomicU32, Ordering};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -27,9 +27,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     DispatchMessageW, GetMessageW, PostThreadMessageW, MSG, WM_APP, WM_QUIT, WM_TIMER,
 };
 
-/// The models, inside the exe.
-static RIZEH: &[u8] = include_bytes!("../../models/shenava-rizeh-v1.6.tzf");
-static SILERO_VAD: &[u8] = include_bytes!("../../models/silero_vad.onnx");
+mod engine;
+use engine::{Run, RIZEH, SILERO_VAD};
 
 const RATE: usize = 16_000;
 /// After the hotkey is released the microphone stays on this long (buffered audio is still coming).
@@ -156,14 +155,10 @@ struct App {
 }
 
 impl App {
-    fn new(options: &Options) -> App {
+    fn new() -> App {
         App {
             recent: Mutex::default(),
-            toggles: Arc::new(tray::Toggles {
-                beeps: AtomicBool::new(!options.quiet),
-                paste: AtomicBool::new(options.mode == Mode::Paste),
-                live: AtomicBool::new(true),
-            }),
+            toggles: Arc::new(tray::Toggles::default()),
             tray_hwnd: AtomicIsize::new(0),
             main_thread: AtomicU32::new(0),
             shown: Mutex::new(None),
@@ -368,104 +363,16 @@ fn heard(
     Ok(())
 }
 
-/// One hold of the hotkey: the live recognizer, and what it has said so far.
-struct Run<'m> {
-    session: tinyasr::Session<'m>,
-    /// Only words committed by the recognizer, never the provisional preview.
-    final_text: String,
-    /// What the live text window shows.
-    shown: String,
-}
-
 impl<'m> Run<'m> {
-    fn start(
-        models: &'m tinyasr::Models,
-        options: &Options,
-        lang: &str,
-    ) -> Result<Run<'m>, String> {
-        // on a small machine the live recognizer takes it easier (the words come a little later)
-        let session = tinyasr::Session::new(
+    fn start(models: &'m tinyasr::Models, options: &Options, lang: &str) -> Result<Self, String> {
+        Self::create(
             models,
+            options.beam,
+            win::processors() < 4,
+            options.context.as_deref(),
             lang,
-            tinyasr::Options {
-                beam: options.beam,
-                low_cpu: win::processors() < 4,
-                ..Default::default()
-            },
-        )?;
-        let mut run = Run {
-            session,
-            final_text: String::new(),
-            shown: String::new(),
-        };
-        if let Some(context) = options.context.as_deref() {
-            run.session
-                .set_context(&[(context, 1.0)], tinyasr::DEFAULT_CONTEXT_SCORE);
-        }
-        Ok(run)
+        )
     }
-
-    /// Returns whether the live preview changed.
-    fn hear(&mut self, piece: &[f32]) -> bool {
-        let events = self.session.push(piece);
-        self.take(events)
-    }
-
-    /// A commit can arrive well into the next sentence. Only the session knows
-    /// which audio is still open, including any buffered partial frame.
-    fn finish(mut self) -> String {
-        let events = self.session.finish();
-        self.take(events);
-        one_spacing(&self.final_text)
-    }
-
-    /// Takes what the events say into the text shown; whether that text changed.
-    fn take(&mut self, events: Vec<tinyasr::Event>) -> bool {
-        let mut shown: Option<String> = None;
-        for event in events {
-            match event {
-                tinyasr::Event::Commit(words) => {
-                    add_words(&mut self.final_text, &words);
-                    shown = Some(self.final_text.clone());
-                }
-                tinyasr::Event::Replace(words) => {
-                    self.final_text.clear();
-                    add_words(&mut self.final_text, &words);
-                    shown = Some(self.final_text.clone());
-                }
-                tinyasr::Event::Partial { open, tail } => {
-                    // the open sentence is decoded again with all the context so far, and the stream adds its newest words
-                    let mut text = self.final_text.clone();
-                    add_words(&mut text, &open);
-                    add_words(&mut text, &tail);
-                    shown = Some(text);
-                }
-                tinyasr::Event::Eou { .. } => {}
-            }
-        }
-        match shown {
-            Some(text) if text != self.shown => {
-                self.shown = text;
-                true
-            }
-            _ => false,
-        }
-    }
-}
-
-/// Puts words after a text, a space between words.
-fn add_words(text: &mut String, words: &[tinyasr::Word]) {
-    for (index, word) in words.iter().enumerate() {
-        if (index > 0 || !text.is_empty()) && !word.join {
-            text.push(' ');
-        }
-        text.push_str(&word.text);
-    }
-}
-
-/// One space between words, none at the ends.
-fn one_spacing(text: &str) -> String {
-    text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// Recognizes each hold of the hotkey while it lasts (the words go to the live text window) and puts the final
@@ -645,7 +552,7 @@ fn main() {
         return;
     };
 
-    let app = Arc::new(App::new(&options));
+    let app = Arc::new(App::new());
     let (persist, shortcut) = settings::load(&app.toggles);
     if !args.iter().any(|arg| arg == "--hotkey") {
         options.hotkey =
