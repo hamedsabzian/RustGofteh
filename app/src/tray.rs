@@ -189,34 +189,21 @@ pub fn set_listening(hwnd: HWND, on: bool) {
         Shell_NotifyIconW(NIM_MODIFY, &data);
     }
 }
-/// Use the artwork rendered at the target size. For fractional DPI use
-/// Windows' filtered reduction of the original 256px PNG, never stretch 32px.
+/// Load the pre-rendered PNG directly from the multi-resolution ICO.
+/// This path works with both 32- and 64-bit Windows common controls.
 pub unsafe fn app_icon(size: i32) -> HICON {
-    let mut handle = std::ptr::null_mut();
-    if !matches!(size, 16 | 20 | 24 | 32 | 40 | 48 | 64 | 96 | 128 | 256)
-        && windows_sys::Win32::UI::Controls::LoadIconWithScaleDown(
-            GetModuleHandleW(std::ptr::null()),
-            1 as _,
-            size,
-            size,
-            &mut handle,
-        ) >= 0
-        && !handle.is_null()
-    {
-        return handle;
-    }
     icon(include_bytes!("../assets/tinyasr.ico"), size)
 }
 
 /// Both bundled ICO files contain square PNGs, including simplified artwork
-/// at small sizes. Pick the closest native size for the current taskbar.
+/// at small sizes. Use the next larger image at intermediate DPI scales.
 unsafe fn icon(ico: &[u8], size: i32) -> HICON {
     let count = u16::from_le_bytes([ico[4], ico[5]]) as usize;
     let entries = ico[6..].chunks_exact(16).take(count);
     let entry = entries
         .min_by_key(|e| {
             let width = if e[0] == 0 { 256 } else { i32::from(e[0]) };
-            (width - size).abs()
+            (width < size, (width-size).abs())
         })
         .expect("the bundled ICO contains images");
     let length = u32::from_le_bytes(entry[8..12].try_into().unwrap());
