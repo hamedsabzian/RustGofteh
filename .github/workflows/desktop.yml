@@ -1,7 +1,7 @@
 name: RustGofteh desktop
 on:
   push:
-    branches: [main, desktop]
+    branches: [main]
   pull_request:
   workflow_dispatch:
     inputs:
@@ -28,7 +28,7 @@ jobs:
       - name: Install build dependencies on the runner
         run: |
           sudo apt-get update
-          sudo apt-get install -y xvfb xauth espeak-ng sox python3-gi gir1.2-gtk-3.0 python3-xlib pulseaudio-utils xdotool
+          sudo apt-get install -y xvfb xauth espeak-ng sox python3-gi gir1.2-gtk-3.0 python3-xlib pulseaudio pulseaudio-utils xdotool
       - name: Verify models
         shell: pwsh
         run: ./packaging/prepare.ps1
@@ -42,13 +42,17 @@ jobs:
           sudo apt-get install -y ./dist/*.deb
           exe=/usr/lib/rustgofteh/rustgofteh-engine
           test "$("$exe" check)" = "fa en"
-          timeout 30 xvfb-run -a /usr/bin/rustgofteh --smoke | grep 'desktop ready'
           > /tmp/result
           for voice in en-us en-gb en-us+f3; do
             espeak-ng -v "$voice" -s 155 -w /tmp/test.wav "Good morning. Today is a beautiful day. I would like to schedule a meeting tomorrow morning."
             sox /tmp/test.wav -r 16000 -c 1 -L -t f32 - pad 0.4 0.6 | "$exe" en | tee -a /tmp/result
           done
           grep -Ei 'morning|beautiful|today|meeting' /tmp/result
+          pulseaudio --start --exit-idle-time=-1
+          pactl load-module module-null-sink sink_name=dictation rate=16000
+          export PULSE_SOURCE=dictation.monitor
+          timeout 45 xvfb-run -a /usr/bin/python3 packaging/test-linux.py | tee /tmp/desktop
+          grep 'desktop ready' /tmp/desktop
       - uses: actions/upload-artifact@v6
         with:
           name: linux-${{ matrix.os }}
@@ -129,7 +133,10 @@ jobs:
           path: dist/RustGofteh-*
           if-no-files-found: error
   release:
-    if: github.event_name == 'workflow_dispatch' && inputs.draft && github.ref == 'refs/heads/main'
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      ((github.event_name == 'workflow_dispatch' && inputs.draft) ||
+      (github.event_name == 'push' && startsWith(github.event.head_commit.message, 'Prepare release v')))
     needs: [linux, mac, windows]
     runs-on: ubuntu-24.04
     permissions:

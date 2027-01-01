@@ -3,6 +3,7 @@
 import configparser
 import os
 from pathlib import Path
+import time
 import signal
 import subprocess as sp
 import sys
@@ -40,6 +41,7 @@ class Desktop(Gtk.Application):
         self.history = []
         self.x = self.window = self.mic = self.worker = None
         self.busy = self.cancelled = False
+        self.last_press = 0
         if self.prefs["key"] not in KEYS:
             self.prefs["key"] = KEYS[0]
 
@@ -250,7 +252,10 @@ class Desktop(Gtk.Application):
         while self.x.pending_events():
             event = self.x.next_event()
             if event.type == X.KeyPress and not event.state & X.Mod1Mask:
-                self.toggle()
+                now = time.monotonic()
+                if now - self.last_press > 0.65:
+                    self.toggle()
+                self.last_press = now
         return True
 
     def key_press(self, _, event):
@@ -347,22 +352,4 @@ class Desktop(Gtk.Application):
 
 
 if __name__ == "__main__":
-    if "--smoke" in sys.argv:
-        import tempfile
-        sandbox = tempfile.TemporaryDirectory()
-        CONFIG = Path(sandbox.name) / "settings.ini"
-    app = Desktop()
-    if "--smoke" in sys.argv:
-        def verify():
-            assert app.window.get_visible() and app.voice.get_active_id() == "fa"
-            assert app.prefs["sound"] == "no" and app.prefs["paste"] == "yes"
-            assert app.global_key
-            app.language()
-            assert app.window.get_title() == "RustGofteh"
-            app.history = ["سلام"]
-            app.refresh()
-            app.clear()
-            print("desktop ready", flush=True)
-            app.quit()
-        GLib.timeout_add(500, verify)
-    sys.exit(app.run(sys.argv[:1]))
+    sys.exit(Desktop().run(sys.argv))

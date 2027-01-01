@@ -25,7 +25,7 @@ cargo run --locked --manifest-path app/Cargo.toml --release --bin RustGofteh
 
 برای زنجیرهٔ GNU از گزینهٔ `-Toolchain gnu` و هدف‌های متناظر Rust استفاده کنید. در نسخهٔ ۱٫۰ از Rust 1.101.0 برای ویندوز GNU استفاده شده است. برای هدف ۳۲ بیتی مسیر GCC مربوط به MinGW-w64 نسخهٔ i686 را با متغیر `CARGO_TARGET_I686_PC_WINDOWS_GNU_LINKER` مشخص کنید. نصب‌کننده با Inno Setup 6.7.3 ساخته می‌شود. اسکریپت بسته‌بندی کامپایلر و ترجمهٔ فارسی را با بررسی SHA-256 دریافت می‌کند.
 
-پوشهٔ `dist/` شامل نصب‌کننده، آرشیو کامل سورس و فایل بررسی است. در GitHub Actions هم گردش کار Windows با اجرای دستی این سه فایل را می‌سازد.
+پوشهٔ `dist/` شامل نصب‌کنندهٔ خودکار و دو نصب‌کنندهٔ جداگانهٔ x64 و x86، آرشیو کامل سورس و فایل بررسی است.
 
 ## آزمون و داده‌های محلی
 
@@ -35,4 +35,13 @@ cargo run --locked --manifest-path app/Cargo.toml --release --bin RustGofteh
 
 ## Build in English
 
-Use Windows, PowerShell 7, Git, stable Rust MSVC and Visual C++ Build Tools with the Windows SDK. Run the commands above in a clean clone. The first script fetches and verifies the two pinned model files. The second builds x86 and x64 installers as one executable, bundles the committed sources and models, and generates SHA-256 checksums in `dist/`. To build from the complete release archive without Git, use the test and run commands directly. Packaging requires a Git checkout.
+Use Windows, PowerShell 7, Git, stable Rust MSVC and Visual C++ Build Tools with the Windows SDK. Run the commands above in a clean clone. The first script fetches and verifies the two pinned model files. The second builds three Windows installers, bundles the committed sources and models, and generates SHA-256 checksums in `dist/`. To build from the complete release archive without Git, use the test and run commands directly. Packaging requires a Git checkout.
+
+
+## ساخت در GitHub Actions
+
+در صفحهٔ Actions گردش کار **RustGofteh desktop** را انتخاب کنید و از شاخهٔ main گزینهٔ Run workflow را بزنید. بدون انتخاب draft همهٔ بسته‌ها در Artifacts قرار می‌گیرند. برای ایجاد پیش‌نویس انتشار جدید، نسخه را در Cargo.toml و Cargo.lock و app.manifest و setup.iss هماهنگ کنید، یادداشت همان نسخه را در docs/releases قرار دهید و draft را روشن کنید. مرحلهٔ انتشار بعد از آزمون همهٔ سیستم‌ها فایل‌های نصب، سورس و SHA-256 را به پیش‌نویس می‌فرستد. اگر عنوان آخرین کامیت ارسالی به main با عبارت `Prepare release v` آغاز شود، پیش‌نویس خودکار ساخته می‌شود. انتشار عمومی از بخش Releases انجام می‌شود.
+
+## macOS and Linux builds
+
+Run packaging/prepare.ps1 with PowerShell 7 to fetch and verify both models, or use the complete source archive. On macOS 15 with Xcode and stable Rust, install the aarch64-apple-darwin and x86_64-apple-darwin Rust targets and run `bash packaging/macos.sh`. This builds and checks a universal ad hoc signed DMG. On Ubuntu 22.04 with Rust and dpkg, run `cargo build --locked --release --manifest-path app/Cargo.toml --bin rustgofteh-engine` followed by `bash packaging/linux.sh` for the host architecture. The [workflow](../.github/workflows/desktop.yml) lists test dependencies and exact commands. Use a fresh desktop runner for installer tests.

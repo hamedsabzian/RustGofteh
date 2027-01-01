@@ -1,10 +1,28 @@
 # RustGofteh
 
-Offline voice typing in Persian and English for Windows 10 and 11. [فارسی](README.md)
+Offline voice typing in Persian and English for Windows, macOS and Linux. [فارسی](README.md)
 
-**[Download the Windows installer](https://github.com/hamedsabzian/RustGofteh/releases/latest/download/RustGofteh-Setup.exe)**
+Download one installer. Each includes the speech model. Dictation works offline without an account. **Sounds are off and clipboard paste is on by default.** Existing Windows preferences are preserved.
 
-The installer picks the 32-bit or 64-bit build and includes the model. No account, separate runtime or network connection is needed to dictate. The installer is unsigned. Checksums are available on the [release page](https://github.com/hamedsabzian/RustGofteh/releases/latest).
+| Platform | Download |
+| --- | --- |
+| Windows 10 or 11 | [Automatic detection](https://github.com/hamedsabzian/RustGofteh/releases/latest/download/RustGofteh-Setup.exe) or smaller [64-bit](https://github.com/hamedsabzian/RustGofteh/releases/latest/download/RustGofteh-Setup-x64.exe) and [32-bit](https://github.com/hamedsabzian/RustGofteh/releases/latest/download/RustGofteh-Setup-x86.exe) installers |
+| macOS 13+ (preview) | [Universal DMG for Apple Silicon and Intel](https://github.com/hamedsabzian/RustGofteh/releases/latest/download/RustGofteh-macOS.dmg) |
+| Ubuntu 22.04 and compatible systems (preview) | [amd64 for Intel/AMD](https://github.com/hamedsabzian/RustGofteh/releases/latest/download/RustGofteh-Linux-amd64.deb) or [arm64](https://github.com/hamedsabzian/RustGofteh/releases/latest/download/RustGofteh-Linux-arm64.deb) |
+
+## macOS and Linux
+
+On macOS drag the app into Applications. Grant microphone access and, for automatic paste into other apps, Accessibility permission. The Mac app has an ad hoc signature only. It is not Apple-notarized and macOS may block it. [Apple guidance](https://support.apple.com/en-us/102445)
+
+On Linux open the deb with your software installer. Installing dependencies may require Internet access. Audio uses PulseAudio or a PipeWire PulseAudio server.
+
+Click **English** to change menus and choose your spoken language separately. Click **Start dictation**, speak, then click again. On Mac and X11 press **Ctrl + Shift + Space** once to start and again to stop while the destination stays focused. Choose F8 or F9 instead of Space in Settings. On Wayland use the shortcut inside the window and paste manually with **Ctrl + V**.
+
+By default the transcript stays on your clipboard. History keeps up to 50 items until quit. Live preview, startup and persistent history are Windows-only. For custom models see [Use another model](#use-another-model).
+
+## Windows
+
+The automatic installer picks the 32-bit or 64-bit build. Windows installers are unsigned. Checksums are available on the [release page](https://github.com/hamedsabzian/RustGofteh/releases/latest).
 
 1. Install and launch RustGofteh. Click **English** in the top corner to switch the interface.
 2. Choose **English** under **Spoken language** for English dictation. Both settings default to Persian and work independently.
@@ -14,7 +32,7 @@ The installer picks the 32-bit or 64-bit build and includes the model. No accoun
 
 Close the window to keep dictating. Click the blue tray icon to return or select **Quit** to stop. In **Settings**, control live text, sounds, Ctrl+V paste, startup and history retention. If an elevated app blocks input, copy the result from **History**. If nothing is recognized, check microphone access for desktop apps in Windows Settings.
 
-## Change the shortcut
+## Change the Windows shortcut
 
 Open **Settings → Dictation shortcut**. Choose one of 11 combinations of two to four modifiers, such as **Ctrl + Win**. Your next dictation uses the new shortcut and the choice is saved. Click **Default** to restore **Alt + Win**. Pick a different combination if Windows or another app already uses it.
 
@@ -36,4 +54,4 @@ Audio is processed locally and never recorded to disk by RustGofteh. History hol
 
 ## Credits
 
-RustGofteh is an independent Windows client using **[Shenava Rizeh v1.6 by Reza2kn](https://huggingface.co/Reza2kn/Shenava-Rizeh-v1.6)**, [tinyasr by dkaraush](https://github.com/dkaraush/tinyasr/tree/8bdecc4d2bdd3eb53f3c7961372f8b102ea86dd0) and [Silero VAD](https://github.com/snakers4/silero-vad). See [sources and licenses](THIRD_PARTY.md), [GPL-3.0-or-later](LICENSE) and [build instructions](docs/BUILD.md).
+RustGofteh is an independent desktop client using **[Shenava Rizeh v1.6 by Reza2kn](https://huggingface.co/Reza2kn/Shenava-Rizeh-v1.6)**, [tinyasr by dkaraush](https://github.com/dkaraush/tinyasr/tree/8bdecc4d2bdd3eb53f3c7961372f8b102ea86dd0) and [Silero VAD](https://github.com/snakers4/silero-vad). See [sources and licenses](THIRD_PARTY.md), [GPL-3.0-or-later](LICENSE) and [build instructions](docs/BUILD.md).
