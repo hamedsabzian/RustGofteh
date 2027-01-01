@@ -229,7 +229,7 @@ impl Overlay {
     pub fn create() -> Result<Overlay, String> {
         // SAFETY: handles are checked; the window is created by the calling thread, which then handles its messages.
         unsafe {
-            let class = win::wide("GoftNegar-live-text");
+            let class = win::wide("RustGofteh-live-text");
             let instance = GetModuleHandleW(std::ptr::null());
             let class_data = WNDCLASSEXW {
                 cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,

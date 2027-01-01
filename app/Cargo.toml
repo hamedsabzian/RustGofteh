@@ -1,6 +1,6 @@
 [package]
-name = "goftnegar"
-version = "1.0.0"
+name = "rustgofteh"
+version = "1.0.1"
 edition = "2021"
 publish = false
 autoexamples = false
@@ -10,7 +10,7 @@ license = "GPL-3.0-or-later"
 embedinator = "0.1.0"
 
 [[bin]]
-name = "goftnegar"
+name = "RustGofteh"
 path = "src/main.rs"
 
 [dependencies]

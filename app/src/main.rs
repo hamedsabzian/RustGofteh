@@ -1,4 +1,4 @@
-//! GoftNegar for Windows, in one file: hold Alt+Win (or another pair of keys), speak, release:
+//! RustGofteh for Windows, in one file: hold Alt+Win (or another pair of keys), speak, release:
 //! the text is typed into the focused window. While the key is held, the words recognized so far are shown in a
 //! box on the screen. The recognizer, the bilingual model, the microphone and the tray icon are all inside this
 //! program: nothing is installed, and no audio leaves the computer.
@@ -45,9 +45,9 @@ const NOTICE_AFTER: usize = RATE;
 const WM_COMMANDS: u32 = WM_APP + 2;
 
 const USAGE: &str = "\
-GoftNegar: hold the hotkey, speak, release; the text goes into the focused window.
+RustGofteh: hold the hotkey, speak, release; the text goes into the focused window.
 
-  (no option)          open GoftNegar: hold alt+win and speak (the words show on the screen meanwhile)
+  (no option)          open RustGofteh: hold alt+win and speak (the words show on the screen meanwhile)
   --background         start in the tray\n  --hotkey alt+win     keys to hold while speaking: any combination of alt, ctrl, shift, win
   --context \"...\"     raw text whose words should be recognized better (names, terms)
   --paste              put the text in with Ctrl+V instead of typing it (the clipboard is put back)
@@ -87,7 +87,7 @@ struct Options {
 impl Options {
     fn parse(args: &[String]) -> Result<Options, String> {
         let mut options = Options {
-            hotkey: input::Hotkey::parse("alt+win")?,
+            hotkey: input::Hotkey::parse(input::SHORTCUTS[0])?,
             mode: Mode::Type,
             context: None,
             quiet: false,
@@ -482,7 +482,7 @@ fn recognize(options: Options, app: Arc<App>, rx: Receiver<Live>) {
             win::message(
                 tr(
                     "مدل گفتار بارگیری نشد. برنامه را دوباره نصب کنید.",
-                    "Could not load the speech model. Please reinstall GoftNegar.",
+                    "Could not load the speech model. Please reinstall RustGofteh.",
                 ),
                 true,
             );
@@ -620,7 +620,7 @@ fn main() {
         win::message(USAGE, false);
         return;
     }
-    let options = match Options::parse(&args) {
+    let mut options = match Options::parse(&args) {
         Ok(options) => options,
         Err(what) => {
             win::message(&format!("{what}\n\n{USAGE}"), true);
@@ -661,7 +661,11 @@ fn main() {
     };
 
     let app = Arc::new(App::new(&options));
-    let persist = settings::load(&app.toggles);
+    let (persist, shortcut) = settings::load(&app.toggles);
+    if !args.iter().any(|arg| arg == "--hotkey") {
+        options.hotkey =
+            input::Hotkey::parse(input::SHORTCUTS[shortcut]).expect("validated shortcut");
+    }
     if options.quiet {
         app.toggles.beeps.store(false, Ordering::Relaxed);
     }
@@ -712,6 +716,8 @@ fn main() {
     let panel = panel::Panel::create(
         app.toggles.clone(),
         hotkey_text.clone(),
+        shortcut,
+        hook.updates.clone(),
         persist,
         tray.is_some(),
     );
@@ -720,7 +726,7 @@ fn main() {
             ui.show(0);
         }
     } else if tray.is_none() {
-        win::alert(tr("برنامه باز نشد.", "GoftNegar could not open."));
+        win::alert(tr("برنامه باز نشد.", "RustGofteh could not open."));
         unsafe { windows_sys::Win32::UI::WindowsAndMessaging::PostQuitMessage(1) };
     }
     let mut overlay = match overlay::Overlay::create() {

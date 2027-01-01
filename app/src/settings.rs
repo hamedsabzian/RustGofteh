@@ -1,5 +1,5 @@
 //! Preferences and recent dictations. Only the UI thread touches these files.
-use crate::{tray::Toggles, win};
+use crate::{input::SHORTCUTS, tray::Toggles, win};
 use std::{
     fs, io,
     path::PathBuf,
@@ -41,7 +41,14 @@ fn write(name: &str, data: &[u8]) -> io::Result<()> {
     fs::rename(temp, dest)
 }
 
-pub fn load(t: &Toggles) -> bool {
+fn shortcut_index(prefs: &str) -> usize {
+    prefs
+        .lines()
+        .find_map(|line| line.strip_prefix("shortcut="))
+        .and_then(|spec| SHORTCUTS.iter().position(|item| *item == spec))
+        .unwrap_or(0)
+}
+pub fn load(t: &Toggles) -> (bool, usize) {
     let prefs = path("settings.ini")
         .and_then(fs::read_to_string)
         .unwrap_or_default();
@@ -55,18 +62,22 @@ pub fn load(t: &Toggles) -> bool {
             _ => {}
         }
     }
-    prefs.lines().any(|l| l == "save=on")
+    (
+        prefs.lines().any(|l| l == "save=on"),
+        shortcut_index(&prefs),
+    )
 }
-pub fn save(t: &Toggles, history: bool) -> io::Result<()> {
+pub fn save(t: &Toggles, history: bool, shortcut: usize) -> io::Result<()> {
     let flag = |v: bool| if v { "on" } else { "off" };
     let data = format!(
-        "ui={}\nvoice={}\nsound={}\npaste={}\npreview={}\nsave={}\n",
+        "ui={}\nvoice={}\nsound={}\npaste={}\npreview={}\nsave={}\nshortcut={}\n",
         tr("fa", "en"),
         language(),
         flag(t.beeps.load(Relaxed)),
         flag(t.paste.load(Relaxed)),
         flag(t.live.load(Relaxed)),
-        flag(history)
+        flag(history),
+        SHORTCUTS[shortcut]
     );
     write("settings.ini", data.as_bytes())
 }
@@ -165,6 +176,18 @@ fn protect(bytes: &[u8], encrypt: bool) -> io::Result<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn saved_shortcut_or_default() {
+        assert_eq!(shortcut_index("ui=en\r\nshortcut=ctrl+win\r\n"), 1);
+        for prefs in [
+            "",
+            "shortcut=invalid",
+            "shortcut=ctrl+ctrl",
+            "shortcut=vk41+vk42",
+        ] {
+            assert_eq!(shortcut_index(prefs), 0);
+        }
+    }
     #[test]
     fn protect_unicode() {
         let value = "آزمایش privacy".as_bytes();

@@ -9,8 +9,8 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3256cbdc89c2df68120db69147af2c080d8aabb6bffbae7644eb8d8fdd4e3130"
 
 [[package]]
-name = "goftnegar"
-version = "1.0.0"
+name = "rustgofteh"
+version = "1.0.1"
 dependencies = [
  "embedinator",
  "tinyasr",

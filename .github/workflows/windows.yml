@@ -1,4 +1,4 @@
-name: Windows
+name: RustGofteh Windows
 on:
   push:
     branches: [main]
@@ -26,7 +26,7 @@ jobs:
         shell: pwsh
         run: |
           foreach ($target in 'x86_64-pc-windows-msvc','i686-pc-windows-msvc') {
-            cargo test --release --locked --manifest-path app/Cargo.toml --bin goftnegar --target $target
+            cargo test --release --locked --manifest-path app/Cargo.toml --bin RustGofteh --target $target
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
           }
       - name: Build the installer and corresponding source
@@ -36,6 +36,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: github.event_name == 'workflow_dispatch'
         with:
-          name: GoftNegar-Windows
-          path: dist/*
+          name: RustGofteh-Windows
+          path: dist/RustGofteh-*
           if-no-files-found: error

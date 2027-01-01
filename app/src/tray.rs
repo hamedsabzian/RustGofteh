@@ -31,7 +31,7 @@ const WM_TRAY: u32 = WM_APP + 1;
 const ID_EXIT: usize = 4;
 /// A right-to-left menu, for a Persian reader.
 const TPM_LAYOUTRTL: u32 = 0x8000;
-const TIP: &str = "GoftNegar";
+const TIP: &str = "RustGofteh";
 
 pub struct Tray {
     pub hwnd: HWND,
@@ -43,7 +43,7 @@ impl Tray {
     pub fn create() -> Result<Tray, String> {
         // SAFETY: the window class is registered once, and the window is created by this thread, which then handles its messages.
         unsafe {
-            let class = win::wide("GoftNegar-tray");
+            let class = win::wide("RustGofteh-tray");
             let instance = GetModuleHandleW(std::ptr::null());
             let class_data = WNDCLASSEXW {
                 cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
@@ -232,7 +232,7 @@ unsafe fn show_menu(hwnd: HWND) {
         menu,
         MF_STRING,
         1,
-        win::wide(tr("گفت‌نگار", "GoftNegar")).as_ptr(),
+        win::wide(tr("راست گفته", "RustGofteh")).as_ptr(),
     );
     AppendMenuW(
         menu,

@@ -1,6 +1,6 @@
-# ساخت گفت‌نگار در ویندوز
+# ساخت راست گفته در ویندوز
 
-برای استفادهٔ معمولی [نصب‌کننده](https://github.com/hamedsabzian/goftnegar/releases/latest/download/GoftNegar-Setup.exe) کافی است.
+برای استفادهٔ معمولی [نصب‌کننده](https://github.com/hamedsabzian/RustGofteh/releases/latest/download/RustGofteh-Setup.exe) کافی است.
 
 ## ساخت از سورس
 
@@ -9,8 +9,8 @@
 ```powershell
 rustup target add x86_64-pc-windows-msvc i686-pc-windows-msvc
 ./packaging/prepare.ps1
-cargo test --locked --manifest-path app/Cargo.toml --release --bin goftnegar
-cargo run --locked --manifest-path app/Cargo.toml --release --bin goftnegar
+cargo test --locked --manifest-path app/Cargo.toml --release --bin RustGofteh
+cargo run --locked --manifest-path app/Cargo.toml --release --bin RustGofteh
 ```
 
 فایل‌های مدل در Git ذخیره نمی‌شوند. اسکریپت آماده‌سازی آن‌ها را از [نسخهٔ ثابت](../THIRD_PARTY.md) دریافت و پیش از ساخت بررسی می‌کند. در بستهٔ کامل سورس انتشار، هر دو فایل در پوشهٔ `models/` موجودند. کد موتور در `vendor/tinyasr/` به همان شکل نسخهٔ مرجع قرار دارد. هنگام ساخت، مدل و تشخیص‌دهندهٔ گفتار در فایل اجرایی قرار می‌گیرند.
@@ -31,7 +31,7 @@ cargo run --locked --manifest-path app/Cargo.toml --release --bin goftnegar
 
 آزمون‌های عادی بارگیری مدل، آغاز جلسهٔ فارسی و انگلیسی، محدودیت تاریخچه و رمزگذاری را بررسی می‌کنند. آزمون‌های نادیده‌گرفته‌شده به فایل‌های صوتی محلی یا دسکتاپ تعاملی نیاز دارند. فایل‌های صوتی شخصی را وارد مخزن نکنید.
 
-تنظیمات، گزارش و در صورت انتخاب کاربر تاریخچه در `%LOCALAPPDATA%\GoftNegar` قرار می‌گیرند. برای عیب‌یابی توسعه‌دهنده، گزینهٔ `--dry-run` متن تشخیص‌داده‌شده را در گزارش محلی می‌نویسد. از این گزینه برای محتوای حساس استفاده نکنید.
+تنظیمات، گزارش و در صورت انتخاب کاربر تاریخچه در `%LOCALAPPDATA%\RustGofteh` قرار می‌گیرند. برای کاربران نسخهٔ ۱٫۰٫۰ برنامه از همان پوشهٔ دادهٔ قبلی استفاده می‌کند. گزینهٔ `--hotkey` فقط در همان اجرا میان‌بر ذخیره‌شده را تغییر می‌دهد. برای عیب‌یابی توسعه‌دهنده، گزینهٔ `--dry-run` متن تشخیص‌داده‌شده را در گزارش محلی می‌نویسد. از این گزینه برای محتوای حساس استفاده نکنید.
 
 ## Build in English
 

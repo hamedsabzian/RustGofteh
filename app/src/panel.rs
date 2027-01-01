@@ -27,7 +27,7 @@ use windows_sys::Win32::{
     },
 };
 
-const CLASS: &str = "GoftNegar.Desktop";
+const CLASS: &str = "RustGofteh.Desktop";
 pub const RECENT: u32 = WM_APP + 30;
 const OPEN: u32 = RECENT + 1;
 const ACTION: u32 = RECENT + 2;
@@ -42,6 +42,8 @@ const SOFT: u32 = 0xf9f6f3;
 const GREEN: u32 = 0x647b06;
 const LIST: i32 = 30;
 const PREVIEW: i32 = 31;
+const SHORTCUT: i32 = 32;
+const RESET: i32 = 33;
 static HANDLE: AtomicIsize = AtomicIsize::new(0);
 thread_local! {static PANEL:RefCell<Option<Rc<Panel>>>=const{RefCell::new(None)};}
 
@@ -84,13 +86,17 @@ pub struct Panel {
     font: Cell<HFONT>,
     toggles: Arc<Toggles>,
     history: RefCell<History>,
-    hotkey: String,
+    hotkey: RefCell<String>,
+    saved_shortcut: Cell<usize>,
+    updates: std::sync::mpsc::Sender<input::Hotkey>,
     tray: bool,
 }
 impl Panel {
     pub fn create(
         toggles: Arc<Toggles>,
         keys: String,
+        saved_shortcut: usize,
+        updates: std::sync::mpsc::Sender<input::Hotkey>,
         persist: bool,
         tray: bool,
     ) -> Option<Rc<Self>> {
@@ -103,17 +109,6 @@ impl Panel {
             History::default()
         };
         let scale = win::system_dpi() as f32 / 96.;
-        let hotkey = keys
-            .split('+')
-            .map(|k| match k {
-                "alt" => "Alt",
-                "win" => "Win",
-                "ctrl" => "Ctrl",
-                "shift" => "Shift",
-                other => other,
-            })
-            .collect::<Vec<_>>()
-            .join(" + ");
         unsafe {
             let class = wide(CLASS);
             let instance = GetModuleHandleW(null());
@@ -147,7 +142,7 @@ impl Panel {
             let hwnd = CreateWindowExW(
                 0,
                 class.as_ptr(),
-                wide("GoftNegar").as_ptr(),
+                wide("RustGofteh").as_ptr(),
                 style,
                 (work.right + work.left - w) / 2,
                 (work.bottom + work.top - h) / 2,
@@ -169,7 +164,9 @@ impl Panel {
                 font: Cell::new(null_mut()),
                 toggles,
                 history: RefCell::new(history),
-                hotkey,
+                hotkey: RefCell::new(keys),
+                saved_shortcut: Cell::new(saved_shortcut),
+                updates,
                 tray,
             });
             PANEL.with(|p| *p.borrow_mut() = Some(ui.clone()));
@@ -233,7 +230,7 @@ impl Panel {
     unsafe fn control(&self, id: i32, kind: &str, caption: &str, style: u32, r: [i32; 4]) -> HWND {
         let [x, y, w, h] = r;
         let child = CreateWindowExW(
-            if kind != "BUTTON" && !EN.load(Relaxed) {
+            if kind != "BUTTON" && kind != "COMBOBOX" && !EN.load(Relaxed) {
                 WS_EX_RTLREADING | WS_EX_RIGHT
             } else {
                 0
@@ -265,7 +262,7 @@ impl Panel {
         if !old.is_null() {
             DeleteObject(old);
         }
-        SetWindowTextW(self.hwnd, wide(tr("گفت‌نگار", "GoftNegar")).as_ptr());
+        SetWindowTextW(self.hwnd, wide(tr("راست گفته", "RustGofteh")).as_ptr());
         self.button(10, tr("English", "فارسی"), [456, 19, 96, 34]);
         for (i, s) in [
             tr("دیکته", "Dictation"),
@@ -320,6 +317,35 @@ impl Panel {
                 }
             }
             _ => {
+                let combo = self.control(
+                    SHORTCUT,
+                    "COMBOBOX",
+                    "",
+                    CBS_DROPDOWNLIST as u32 | WS_VSCROLL,
+                    [183, 130, 261, 350],
+                );
+                let current = self.hotkey.borrow();
+                for spec in input::SHORTCUTS {
+                    SendMessageW(
+                        combo,
+                        CB_ADDSTRING,
+                        0,
+                        wide(&input::shortcut_label(spec)).as_ptr() as isize,
+                    );
+                }
+                let index = input::SHORTCUTS
+                    .iter()
+                    .position(|s| *s == current.as_str())
+                    .unwrap_or_else(|| {
+                        SendMessageW(
+                            combo,
+                            CB_ADDSTRING,
+                            0,
+                            wide(&input::shortcut_label(&current)).as_ptr() as isize,
+                        ) as usize
+                    });
+                SendMessageW(combo, CB_SETCURSEL, index, 0);
+                self.button(RESET, tr("پیش‌فرض", "Default"), [454, 126, 98, 34]);
                 for (i, (name, active)) in [
                     (
                         tr("نمایش متن هنگام صحبت", "Show live text"),
@@ -353,7 +379,7 @@ impl Panel {
                     self.button(
                         20 + i as i32,
                         &format!("{name}    ·    {state}"),
-                        [28, 133 + i as i32 * 49, 524, 42],
+                        [28, 173 + i as i32 * 43, 524, 37],
                     );
                 }
             }
@@ -401,7 +427,7 @@ impl Panel {
                 if MessageBoxW(
                     self.hwnd,
                     wide(tr("همهٔ متن‌های تاریخچه پاک شوند؟", "Delete all history?")).as_ptr(),
-                    wide("GoftNegar").as_ptr(),
+                    wide("RustGofteh").as_ptr(),
                     MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION,
                 ) != IDYES
                 {
@@ -445,6 +471,37 @@ impl Panel {
                     return;
                 }
             }
+            SHORTCUT | RESET => {
+                let index = if id == RESET {
+                    0
+                } else {
+                    SendDlgItemMessageW(self.hwnd, SHORTCUT, CB_GETCURSEL, 0, 0) as usize
+                };
+                let Some(spec) = input::SHORTCUTS.get(index) else {
+                    return;
+                };
+                let Ok(next) = input::Hotkey::parse(spec) else {
+                    return;
+                };
+                if self.updates.send(next).is_err() {
+                    win::message(
+                        tr(
+                            "تغییر میان‌بر ممکن نشد. برنامه را دوباره باز کنید.",
+                            "Restart the app to change shortcuts.",
+                        ),
+                        true,
+                    );
+                    self.layout();
+                    return;
+                }
+                self.hotkey.replace(spec.to_string());
+                self.saved_shortcut.set(index);
+                SendDlgItemMessageW(self.hwnd, SHORTCUT, CB_SETCURSEL, index, 0);
+                if settings::save(&self.toggles, self.history.borrow().persistent, index).is_err() {
+                    storage_error()
+                }
+                return;
+            }
             25 => {
                 PostQuitMessage(0);
                 return;
@@ -463,7 +520,12 @@ impl Panel {
             _ => return,
         }
         if matches!(id, 10 | 14 | 15 | 20..=24)
-            && settings::save(&self.toggles, self.history.borrow().persistent).is_err()
+            && settings::save(
+                &self.toggles,
+                self.history.borrow().persistent,
+                self.saved_shortcut.get(),
+            )
+            .is_err()
         {
             storage_error()
         }
@@ -588,7 +650,13 @@ impl Panel {
             null_mut(),
             DI_NORMAL,
         );
-        label([82, 8, 295, 32], tr("گفت‌نگار", "GoftNegar"), 22, INK, true);
+        label(
+            [82, 8, 295, 32],
+            tr("راست گفته", "RustGofteh"),
+            22,
+            INK,
+            true,
+        );
         label(
             [82, 38, 318, 21],
             tr("تبدیل گفتار به متن  ·  آفلاین", "Offline voice typing"),
@@ -602,14 +670,20 @@ impl Panel {
                 center(
                     [38, 148, 504, 31],
                     tr(
-                        "در محل تایپ کلیک کنید و این دو کلید را نگه دارید",
+                        "در محل تایپ کلیک کنید و این کلیدها را نگه دارید",
                         "Click in a text field and hold these keys",
                     ),
                     18,
                     INK,
                     true,
                 );
-                center([38, 185, 504, 53], &self.hotkey, 34, ACCENT, true);
+                center(
+                    [38, 185, 504, 53],
+                    &input::shortcut_label(&self.hotkey.borrow()),
+                    32,
+                    ACCENT,
+                    true,
+                );
                 center(
                     [34, 246, 512, 32],
                     tr(
@@ -674,7 +748,7 @@ impl Panel {
                         [38, 283, 504, 33],
                         &format!(
                             "{}   ·   {}",
-                            self.hotkey,
+                            input::shortcut_label(&self.hotkey.borrow()),
                             tr("برای شروع نگه دارید", "Hold to start")
                         ),
                         16,
@@ -684,6 +758,13 @@ impl Panel {
                 }
             }
             _ => {
+                label(
+                    [28, 126, 151, 34],
+                    tr("میان‌بر دیکته", "Dictation shortcut"),
+                    16,
+                    INK,
+                    true,
+                );
                 center(
                     [20, 385, 540, 36],
                     tr(
@@ -700,8 +781,8 @@ impl Panel {
         center(
             [118, 440, 434, 38],
             tr(
-                "با بستن پنجره، گفت‌نگار کنار ساعت فعال می‌ماند.",
-                "Closing this window keeps GoftNegar in the tray.",
+                "با بستن پنجره، راست گفته کنار ساعت فعال می‌ماند.",
+                "Closing this window keeps RustGofteh in the tray.",
             ),
             14,
             MUTED,
@@ -735,7 +816,10 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
         }
         WM_COMMAND => {
             let code = (w >> 16) as u32;
-            if code == BN_CLICKED || ((w & 0xffff) == LIST as usize && code == LBN_SELCHANGE) {
+            if ((w & 0xffff) == SHORTCUT as usize && code == CBN_SELCHANGE)
+                || code == BN_CLICKED
+                || ((w & 0xffff) == LIST as usize && code == LBN_SELCHANGE)
+            {
                 PostMessageW(hwnd, ACTION, w & 0xffff, 0);
             }
         }

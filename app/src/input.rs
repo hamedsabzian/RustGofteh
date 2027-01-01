@@ -41,6 +41,35 @@ const CF_UNICODETEXT: u32 = 13;
 /// CF_TEXT, CF_OEMTEXT, CF_UNICODETEXT, CF_LOCALE: what Windows puts on the clipboard for plain text.
 const PLAIN_TEXT_FORMATS: [u32; 4] = [1, 7, 13, 16];
 
+/// All distinct combinations of two or more supported modifier keys.
+/// Keep the default first. Preferences store the name, not the position.
+pub const SHORTCUTS: &[&str] = &[
+    "alt+win",
+    "ctrl+win",
+    "shift+win",
+    "ctrl+alt",
+    "ctrl+shift",
+    "alt+shift",
+    "ctrl+alt+win",
+    "ctrl+shift+win",
+    "alt+shift+win",
+    "ctrl+alt+shift",
+    "ctrl+alt+shift+win",
+];
+
+pub fn shortcut_label(spec: &str) -> String {
+    spec.split('+')
+        .map(|k| match k {
+            "alt" => "Alt",
+            "win" => "Win",
+            "ctrl" => "Ctrl",
+            "shift" => "Shift",
+            other => other,
+        })
+        .collect::<Vec<_>>()
+        .join(" + ")
+}
+
 /// Keys to hold together while speaking, e.g. "alt+win".
 #[derive(Clone)]
 pub struct Hotkey {
@@ -68,6 +97,14 @@ impl Hotkey {
                 return Err(format!(
                     "unknown key {name:?} in {spec:?}: use alt, ctrl, shift or win"
                 ));
+            }
+        }
+        for (i, group) in groups.iter().enumerate() {
+            if group
+                .iter()
+                .any(|key| groups[..i].iter().any(|other| other.contains(key)))
+            {
+                return Err("use distinct keys in a hotkey".into());
             }
         }
         if groups.len() < 2 {
@@ -148,6 +185,7 @@ pub enum Signal {
 }
 
 struct Watch {
+    updates: Receiver<Hotkey>,
     hotkey: Hotkey,
     state: KeyState,
     count_injected: bool,
@@ -166,18 +204,21 @@ pub fn held_keys() -> Vec<u32> {
 
 /// A low-level keyboard hook: every key event of the system reaches the watch, on the hook's own thread.
 pub struct Hook {
+    pub updates: Sender<Hotkey>,
     thread: Option<std::thread::JoinHandle<()>>,
     thread_id: u32,
 }
 
 impl Hook {
     pub fn start(hotkey: Hotkey, count_injected: bool, tx: Sender<Signal>) -> Result<Hook, String> {
+        let (updates, rx) = std::sync::mpsc::channel();
         let (ready_tx, ready_rx) = std::sync::mpsc::channel();
         let thread = std::thread::Builder::new()
             .name("keyboard-hook".to_string())
             .spawn(move || unsafe {
                 WATCH.with(|slot| {
                     *slot.borrow_mut() = Some(Watch {
+                        updates: rx,
                         hotkey,
                         state: KeyState::default(),
                         count_injected,
@@ -216,6 +257,7 @@ impl Hook {
             .map_err(|_| "the keyboard hook thread ended at once".to_string())?;
         failed.map_err(|e| format!("keyboard hook: {e}"))?;
         Ok(Hook {
+            updates,
             thread: Some(thread),
             thread_id,
         })
@@ -237,6 +279,13 @@ impl Watch {
         }
         if self.state.held_too_long() {
             self.state.held.clear();
+        }
+        // Let an in-flight dictation finish with its original combination.
+        // No window messages, blocking locks or hook reinstallation on changes.
+        if !self.state.active && self.state.held.is_empty() {
+            for next in self.updates.try_iter() {
+                self.hotkey = next;
+            }
         }
         let swallow = match self.state.update(&self.hotkey, vk, up) {
             Some(true) => {
@@ -541,5 +590,62 @@ pub fn copy(hwnd: windows_sys::Win32::Foundation::HWND, text: &str) -> bool {
         let ok = set_clipboard_text(text);
         CloseClipboard();
         ok
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::mpsc::channel;
+    #[test]
+    fn unique_shortcuts_with_distinct_keys() {
+        assert!(Hotkey::parse("ctrl+ctrl").is_err());
+        assert!(Hotkey::parse("ctrl+vka2").is_err());
+        let mut seen = std::collections::HashSet::new();
+        for spec in SHORTCUTS {
+            let key = Hotkey::parse(spec).unwrap();
+            let mut groups = key.groups;
+            groups.sort();
+            assert!(seen.insert(groups));
+            assert_eq!(Hotkey::parse(&shortcut_label(spec)).unwrap().text, *spec);
+        }
+        assert_eq!(seen.len(), 11);
+    }
+    #[test]
+    fn switching_does_not_interrupt_a_hold_or_keep_old_binding() {
+        let (tx, rx) = channel();
+        let (updates, inbox) = channel();
+        let mut watch = Watch {
+            updates: inbox,
+            hotkey: Hotkey::parse("alt+win").unwrap(),
+            state: KeyState::default(),
+            count_injected: false,
+            tx,
+        };
+        let mut key = |vk, up| watch.on_key(vk, up, false, 0);
+        key(0xa4, false);
+        key(0x5b, false);
+        updates.send(Hotkey::parse("ctrl+shift").unwrap()).unwrap();
+        key(0x5b, true);
+        key(0xa4, true);
+        assert_eq!(
+            rx.try_iter().collect::<Vec<_>>(),
+            [Signal::Start, Signal::Stop]
+        );
+        key(0xa4, false);
+        key(0x5b, false);
+        key(0x5b, true);
+        key(0xa4, true);
+        assert!(rx.try_recv().is_err());
+        key(0xa3, false);
+        key(0xa1, false);
+        key(VK_ESCAPE, false);
+        key(VK_ESCAPE, true);
+        key(0xa1, true);
+        key(0xa3, true);
+        assert_eq!(
+            rx.try_iter().collect::<Vec<_>>(),
+            [Signal::Start, Signal::Cancel, Signal::Stop]
+        );
     }
 }

@@ -1,6 +1,6 @@
-# سازندگان مدل و اجزای گفت‌نگار
+# سازندگان مدل و اجزای راست گفته
 
-گفت‌نگار یک برنامهٔ مستقل برای ویندوز است. آموزش مدل و توسعهٔ موتور تشخیص گفتار کار سازندگان زیر است. نسخهٔ ۱٫۰ برنامه از وزن‌های اصلی بدون تغییر استفاده می‌کند.
+راست گفته یک برنامهٔ مستقل برای ویندوز است. آموزش مدل و توسعهٔ موتور تشخیص گفتار کار سازندگان زیر است. نسخهٔ ۱٫۰ برنامه از وزن‌های اصلی بدون تغییر استفاده می‌کند.
 
 ## مدل گفتار
 
@@ -29,4 +29,4 @@
 
 ## Source and attribution
 
-GoftNegar is an independent desktop client. It embeds the unchanged **Shenava Rizeh v1.6 by Reza2kn**, the **tinyasr engine by dkaraush** and **Silero VAD by the Silero Team**. See the pinned source links, license files and hashes above. The engine and speech model are distributed under GPL-3.0-or-later. The engine's additional permission applies to that component. See [the release](https://github.com/hamedsabzian/goftnegar/releases) for the corresponding source archive including model files and build scripts.
+RustGofteh is an independent desktop client. It embeds the unchanged **Shenava Rizeh v1.6 by Reza2kn**, the **tinyasr engine by dkaraush** and **Silero VAD by the Silero Team**. See the pinned source links, license files and hashes above. The engine and speech model are distributed under GPL-3.0-or-later. The engine's additional permission applies to that component. See [the release](https://github.com/hamedsabzian/RustGofteh/releases) for the corresponding source archive including model files and build scripts.

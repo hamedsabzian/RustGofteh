@@ -36,7 +36,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     MB_TOPMOST,
 };
 
-pub const APP_ID: &str = "GoftNegar";
+pub const APP_ID: &str = "RustGofteh";
 const RUN_KEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
 static LOG_LOCK: Mutex<()> = Mutex::new(());
 static CRASH_SHOWN: AtomicBool = AtomicBool::new(false);
@@ -51,7 +51,15 @@ pub fn exe_path() -> std::path::PathBuf {
 
 /// The folder of the log (empty when Windows gave this program no place for its files).
 pub fn data_dir() -> Option<PathBuf> {
-    std::env::var_os("LOCALAPPDATA").map(|base| std::path::PathBuf::from(base).join(APP_ID))
+    // Keep the encrypted history and settings in place for existing users.
+    let root = PathBuf::from(std::env::var_os("LOCALAPPDATA")?);
+    let current = root.join(APP_ID);
+    let previous = root.join("GoftNegar");
+    Some(if !current.exists() && previous.is_dir() {
+        previous
+    } else {
+        current
+    })
 }
 
 /// The log, for messages that send the reader to it.
@@ -61,7 +69,7 @@ pub fn log_path() -> PathBuf {
         .unwrap_or_default()
 }
 
-/// One line in %LOCALAPPDATA%\GoftNegar\log.txt (no console: the app has none).
+/// One line in %LOCALAPPDATA%\RustGofteh\log.txt (no console: the app has none).
 pub fn log(text: &str) {
     let Ok(_guard) = LOG_LOCK.lock() else { return };
     log_unchecked(text);
