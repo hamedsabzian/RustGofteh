@@ -86,6 +86,12 @@ final class Dictation: ObservableObject {
     @Published var paste = defaults.object(forKey: "paste") as? Bool ?? true { didSet { defaults.set(paste, forKey: "paste") } }
     @Published var sound = defaults.bool(forKey: "sound") { didSet { defaults.set(sound, forKey: "sound") } }
     @Published var key = defaults.integer(forKey: "key") { didSet { bind() } }
+    @Published var automatic = defaults.object(forKey: "updates") as? Bool ?? true {
+        didSet { defaults.set(automatic, forKey: "updates") }
+    }
+    @Published var offer = ""
+    @Published var updating = false
+    let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
     @Published var model = ""
     @Published var languages = ["fa", "en"]
     @Published var history: [String] = []
@@ -110,7 +116,70 @@ final class Dictation: ObservableObject {
             return noErr
         }, 1, &evt, nil, nil)
         bind()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [weak self] in self?.update(auto: true) }
+        Timer.scheduledTimer(withTimeInterval: 3600, repeats: true) { [weak self] _ in
+            self?.update(auto: true)
+        }
         if let file = defaults.string(forKey: "model"), !file.isEmpty { choose(file, startup: true) }
+    }
+
+    var updateTitle: String {
+        if updating {
+            return offer.isEmpty ? t("در حال بررسی…", "Checking…") : t("در حال دریافت و بررسی…", "Downloading and verifying…")
+        }
+        if offer.isEmpty { return t("بررسی به‌روزرسانی", "Check for updates") }
+        return t("دریافت نسخهٔ جدید", "Download update") + " " + offer
+    }
+
+    func update(auto: Bool = false) {
+        guard !updating, !auto || (automatic && offer.isEmpty) else { return }
+        updating = true
+        let download = !offer.isEmpty
+        let args = download ? ["update-download", offer] : [auto ? "update-auto" : "update-check"]
+        DispatchQueue.global(qos: .utility).async {
+            let p = Process(), out = Pipe()
+            p.executableURL = engine
+            p.arguments = args
+            p.standardOutput = out
+            var result: String?
+            do {
+                try p.run()
+                let data = out.fileHandleForReading.readDataToEndOfFile()
+                p.waitUntilExit()
+                if p.terminationStatus == 0 {
+                    result = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .newlines)
+                }
+            } catch {}
+            let value = result
+            DispatchQueue.main.async {
+                self.updating = false
+                if auto && !self.automatic { return }
+                guard let value = value else {
+                    if !auto {
+                        self.offer = ""
+                        self.status = self.t("بررسی یا دریافت به‌روزرسانی ممکن نشد. دوباره تلاش کنید.",
+                                             "Could not check or verify the update. Please retry.")
+                    }
+                    return
+                }
+                if download {
+                    let url = URL(fileURLWithPath: value)
+                    if NSWorkspace.shared.open(url) {
+                        self.status = self.t("راست‌گفته را ببندید و نسخهٔ جدید را به Applications بکشید.",
+                                             "Quit RustGofteh and drag the new version into Applications.")
+                    } else {
+                        NSWorkspace.shared.activateFileViewerSelecting([url])
+                        self.status = self.t("فایل نصب را باز کنید.", "Open the disk image.")
+                    }
+                } else if !value.isEmpty {
+                    self.offer = value
+                    self.status = self.t("نسخهٔ جدید آمادهٔ دریافت است.", "A new version is available.")
+                    if !NSApp.isActive { NSApp.requestUserAttention(.informationalRequest) }
+                } else if !auto {
+                    self.status = self.t("راست‌گفته به‌روز است.", "RustGofteh is up to date.")
+                }
+            }
+        }
     }
 
     func bind() {

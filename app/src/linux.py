@@ -33,12 +33,14 @@ class Desktop(Gtk.Application):
     def __init__(self):
         super().__init__(application_id="io.github.hamedsabzian.RustGofteh")
         self.ini = configparser.ConfigParser(interpolation=None)
-        self.ini["app"] = dict(ui="fa", voice="fa", sound="no", paste="yes", key="space", model="")
+        self.ini["app"] = dict(ui="fa", voice="fa", sound="no", paste="yes", key="space", model="", updates="yes")
         try:
             self.ini.read(CONFIG, encoding="utf8")
         except configparser.Error:
             pass
         self.prefs = self.ini["app"]
+        self.update_job = None
+        self.offer = ""
         self.history = []
         self.x = self.window = self.mic = self.worker = None
         self.busy = self.cancelled = False
@@ -68,7 +70,68 @@ class Desktop(Gtk.Application):
             self.window.connect("delete-event", self.close)
             self.build()
             self.set_model(self.prefs["model"], startup=True)
+            GLib.timeout_add_seconds(8, self.auto_update)
+            GLib.timeout_add_seconds(3600, lambda: self.auto_update() or True)
         self.window.present()
+
+    def auto_update(self):
+        if self.prefs["updates"] == "yes" and not self.offer and not self.update_job:
+            self.update(True)
+        return False
+
+    def refresh_update(self):
+        t = self.t
+        if self.update_job:
+            caption = (t("در حال دریافت و بررسی…", "Downloading and verifying…") if self.offer
+                       else t("در حال بررسی…", "Checking…"))
+        elif self.offer:
+            caption = t("دریافت نسخهٔ جدید", "Download update") + " " + self.offer
+        else:
+            caption = t("بررسی به‌روزرسانی", "Check for updates")
+        self.update_button.set_label(caption)
+        self.update_button.set_sensitive(not self.update_job)
+
+    def update(self, auto=False):
+        if self.update_job:
+            return
+        args = ["update-download", self.offer] if self.offer else ["update-auto" if auto else "update-check"]
+        self.update_job = args[0]
+        self.refresh_update()
+
+        def work():
+            try:
+                result = sp.check_output([ENGINE, *args], timeout=950, encoding="utf8").rstrip("\n")
+            except (OSError, sp.SubprocessError, UnicodeError):
+                result = None
+            GLib.idle_add(self.updated, result)
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def updated(self, result):
+        t = self.t
+        job, self.update_job = self.update_job, None
+        if job == "update-auto" and (not result or self.prefs["updates"] != "yes"):
+            self.refresh_update()
+            return
+        if result is None:
+            self.offer = ""
+            self.status.set_text(t("بررسی یا دریافت به‌روزرسانی ممکن نشد. دوباره تلاش کنید.",
+                                   "Could not check or verify the update. Please retry."))
+        elif job == "update-download":
+            try:
+                Gtk.show_uri_on_window(self.window, Path(result).as_uri(), Gdk.CURRENT_TIME)
+                self.status.set_text(t("در نصب‌کننده روی به‌روزرسانی بزنید و برنامه را دوباره باز کنید.",
+                                       "Finish the update in your package installer, then reopen RustGofteh."))
+            except (GLib.Error, ValueError):
+                self.status.set_text(t("فایل نصب را باز کنید", "Open the package") + "  " + result)
+        elif result:
+            self.offer = result
+            self.status.set_text(t("نسخهٔ جدید آمادهٔ دریافت است.", "A new version is available."))
+            self.window.set_urgency_hint(not self.window.is_active())
+        else:
+            self.status.set_text(t("راست‌گفته به‌روز است.", "RustGofteh is up to date."))
+        self.refresh_update()
+        return False
 
     def close(self, *_):
         if self.mic:
@@ -125,7 +188,8 @@ class Desktop(Gtk.Application):
         main.add(button(t("کپی متن", "Copy text"), lambda: self.copy(self.result.get_text())))
         self.recent = page(t("تاریخچه", "History"))
         self.options = page(t("تنظیمات", "Settings"))
-        for key, label in [("sound", t("بوق شروع و پایان", "Play sounds")),
+        for key, label in [("updates", t("بررسی روزانهٔ نسخهٔ جدید در گیت‌هاب", "Check GitHub daily for updates")),
+                           ("sound", t("بوق شروع و پایان", "Play sounds")),
                            ("paste", t("کپی خودکار و جای‌گذاری در X11", "Auto-copy and paste on X11"))]:
             check = Gtk.CheckButton(label=label, active=p[key] == "yes")
             check.connect("toggled", lambda b, k=key: self.save(**{k: "yes" if b.get_active() else "no"}))
@@ -145,6 +209,12 @@ class Desktop(Gtk.Application):
         self.models.add(Gtk.Label(label="Shenava Rizeh 1.6 · Reza2kn\ntinyasr · dkaraush  /  Silero VAD", justify=Gtk.Justification.CENTER))
         self.status = Gtk.Label(wrap=True)
         root.add(self.status)
+        footer = Gtk.Box(spacing=12)
+        footer.add(Gtk.Label(label="RustGofteh  @VERSION@"))
+        self.update_button = button("", self.update)
+        footer.pack_end(self.update_button, False, False, 0)
+        root.add(footer)
+        self.refresh_update()
         self.refresh()
         self.bind(p["key"])
         self.idle_controls()

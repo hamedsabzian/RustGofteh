@@ -1,4 +1,4 @@
-#define AppVersion "1.1.0"
+#define AppVersion "1.2.0"
 [Setup]
 ; Keep the original install ID so upgrades reuse the uninstall entry and folder.
 AppId=GoftNegar.Desktop

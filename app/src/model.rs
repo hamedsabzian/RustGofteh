@@ -45,6 +45,14 @@ pub struct Store {
     pub threads: usize,
 }
 impl Store {
+    #[cfg(test)]
+    pub fn bundled_for_test() -> Self {
+        Self {
+            current: RwLock::new(Arc::new(Model::load(None, 1).unwrap())),
+            threads: 1,
+        }
+    }
+
     pub fn startup(threads: usize) -> Result<Self, Error> {
         let saved = win::data_dir().map(|root| root.join(PATH_FILE));
         let selected = match saved.as_ref().map(fs::read_to_string) {

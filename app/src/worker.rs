@@ -2,12 +2,25 @@
 //! Stdin is mono 16 kHz f32le, stdout is the final UTF-8 text.
 #[allow(dead_code)]
 mod engine;
+mod update;
 use engine::{Model, Run};
 use std::io::{self, Read};
 
 fn main() -> Result<(), String> {
     let mut args = std::env::args_os().skip(1);
     let mode = args.next().ok_or("expected fa, en or check")?;
+    if mode == "update-auto" || mode == "update-check" {
+        let tag = update::check(mode == "update-auto").map_err(|e| e.to_string())?;
+        println!("{}", tag.unwrap_or_default());
+        return Ok(());
+    }
+    if mode == "update-download" {
+        let tag = args.next().ok_or("expected tag")?;
+        let path =
+            update::download(tag.to_str().ok_or("invalid tag")?).map_err(|e| e.to_string())?;
+        println!("{}", path.to_str().ok_or("invalid path")?);
+        return Ok(());
+    }
     let threads = std::thread::available_parallelism().map_or(1, usize::from);
     let model = Model::load(args.next().map(Into::into), threads.min(4))
         .map_err(|e| format!("model: {e:?}"))?;

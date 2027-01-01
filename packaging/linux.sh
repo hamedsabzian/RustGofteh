@@ -6,6 +6,7 @@ root=$(mktemp -d)
 pkg=dist/RustGofteh-Linux-$arch.deb
 mkdir -p dist "$root/DEBIAN" "$root/usr/share/doc/rustgofteh" "$root/usr/share/applications"
 install -Dm755 app/src/linux.py "$root/usr/bin/rustgofteh"
+sed -i "s/@VERSION@/$version/" "$root/usr/bin/rustgofteh"
 install -Dm755 app/target/release/rustgofteh-engine "$root/usr/lib/rustgofteh/rustgofteh-engine"
 install -Dm644 app/assets/tinyasr.png "$root/usr/share/pixmaps/rustgofteh.png"
 cp -R THIRD_PARTY.md LICENSE licenses vendor/tinyasr/LICENSE-EXCEPTION.md "$root/usr/share/doc/rustgofteh/"
@@ -17,7 +18,7 @@ Maintainer: RustGofteh <hamedsabzian@users.noreply.github.com>
 Homepage: https://github.com/hamedsabzian/RustGofteh
 Section: sound
 Priority: optional
-Depends: libc6 (>= 2.35), libgcc-s1, python3 (>= 3.9), python3-gi, gir1.2-gtk-3.0, python3-xlib, pulseaudio-utils, xdotool
+Depends: libc6 (>= 2.35), libgcc-s1, python3 (>= 3.9), python3-gi, gir1.2-gtk-3.0, python3-xlib, pulseaudio-utils, xdotool, curl
 Description: Offline Persian and English dictation with Shenava Rizeh
 EOF
 cat > "$root/usr/share/applications/rustgofteh.desktop" <<EOF

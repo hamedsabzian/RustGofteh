@@ -11,6 +11,7 @@ use windows_sys::Win32::{
     System::SystemInformation::GetLocalTime,
 };
 
+pub static AUTO_UPDATE: AtomicBool = AtomicBool::new(true);
 pub static EN: AtomicBool = AtomicBool::new(false);
 pub static SPEECH_EN: AtomicBool = AtomicBool::new(false);
 pub fn tr<'a>(fa: &'a str, en: &'a str) -> &'a str {
@@ -59,6 +60,8 @@ fn apply(prefs: &str, t: &Toggles) -> (bool, usize) {
         match line {
             "ui=en" => EN.store(true, Relaxed),
             "voice=en" => SPEECH_EN.store(true, Relaxed),
+            "updates=off" => AUTO_UPDATE.store(false, Relaxed),
+            "updates=on" => AUTO_UPDATE.store(true, Relaxed),
             "sound=on" => t.beeps.store(true, Relaxed),
             "paste=off" => t.paste.store(false, Relaxed),
             "sound=off" => t.beeps.store(false, Relaxed),
@@ -75,14 +78,15 @@ fn apply(prefs: &str, t: &Toggles) -> (bool, usize) {
 pub fn save(t: &Toggles, history: bool, shortcut: usize) -> io::Result<()> {
     let flag = |v: bool| if v { "on" } else { "off" };
     let data = format!(
-        "ui={}\nvoice={}\nsound={}\npaste={}\npreview={}\nsave={}\nshortcut={}\n",
+        "ui={}\nvoice={}\nsound={}\npaste={}\npreview={}\nsave={}\nshortcut={}\nupdates={}\n",
         tr("fa", "en"),
         language(),
         flag(t.beeps.load(Relaxed)),
         flag(t.paste.load(Relaxed)),
         flag(t.live.load(Relaxed)),
         flag(history),
-        SHORTCUTS[shortcut]
+        SHORTCUTS[shortcut],
+        flag(AUTO_UPDATE.load(Relaxed))
     );
     write("settings.ini", data.as_bytes())
 }

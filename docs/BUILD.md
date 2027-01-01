@@ -45,3 +45,13 @@ Use Windows, PowerShell 7, Git, stable Rust MSVC and Visual C++ Build Tools with
 ## macOS and Linux builds
 
 Run packaging/prepare.ps1 with PowerShell 7 to fetch and verify both models, or use the complete source archive. On macOS 15 with Xcode and stable Rust, install the aarch64-apple-darwin and x86_64-apple-darwin Rust targets and run `bash packaging/macos.sh`. This builds and checks a universal ad hoc signed DMG. On Ubuntu 22.04 with Rust and dpkg, run `cargo build --locked --release --manifest-path app/Cargo.toml --bin rustgofteh-engine` followed by `bash packaging/linux.sh` for the host architecture. The [workflow](../.github/workflows/desktop.yml) lists test dependencies and exact commands. Use a fresh desktop runner for installer tests.
+
+## Update checks
+
+The updater uses system curl over HTTPS and downloads no executable until requested. System curl is required for in-app checks. Older Windows installations without curl can still use the release page. The Rust tests use local metadata fixtures by default. To exercise HTTPS, the native package selection and validation with a real public download, run the following from a prepared checkout. It temporarily downloads the current installer and never launches it.
+
+```sh
+cargo test --release --locked --manifest-path app/Cargo.toml --bin rustgofteh-engine update::tests::public_release -- --ignored --nocapture
+```
+
+Keep release tags in vMAJOR.MINOR.PATCH form and retain the existing asset names. The installer must have a GitHub SHA-256 digest. A matching digest checks integrity against GitHub metadata, without establishing independent publisher identity.

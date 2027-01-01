@@ -10,6 +10,12 @@ Download one installer. Each includes the speech model. Dictation works offline 
 | macOS 13+ (preview) | [Universal DMG for Apple Silicon and Intel](https://github.com/hamedsabzian/RustGofteh/releases/latest/download/RustGofteh-macOS.dmg) |
 | Ubuntu 22.04 and compatible systems (preview) | [amd64 for Intel/AMD](https://github.com/hamedsabzian/RustGofteh/releases/latest/download/RustGofteh-Linux-amd64.deb) or [arm64](https://github.com/hamedsabzian/RustGofteh/releases/latest/download/RustGofteh-Linux-arm64.deb) |
 
+## Updates
+
+Install v1.2 or newer once using the downloads above. The app then checks GitHub for stable releases daily while running. Use **Check for updates** at the bottom of the window anytime, or disable daily checks in **Settings**. Dictation works offline. Update checks send the app name and version to GitHub without any audio, text or model paths.
+
+Choose **Download update** to fetch the matching package. RustGofteh checks the file size and SHA-256 digest against GitHub's release metadata before opening it. Copy any unsaved history before quitting. Confirm the installer on Windows, quit and drag the replacement app into Applications on Mac, or finish installing the deb through your Linux package installer. Reopen the app afterward. Downloads can remain in your cache. If the updater is unavailable, use the [release page](https://github.com/hamedsabzian/RustGofteh/releases/latest).
+
 ## macOS and Linux
 
 On macOS drag the app into Applications. Grant microphone access and, for automatic paste into other apps, Accessibility permission. The Mac app has an ad hoc signature only. It is not Apple-notarized and macOS may block it. [Apple guidance](https://support.apple.com/en-us/102445)

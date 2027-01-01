@@ -4,6 +4,7 @@ use crate::{
     input, model,
     settings::{self, tr, History, EN, SPEECH_EN},
     tray::Toggles,
+    update,
     win::{self, wide},
 };
 use std::{
@@ -47,6 +48,14 @@ const RESET: i32 = 33;
 const MODEL_TAB: i32 = 34;
 const BROWSE: i32 = 35;
 const RESTORE: i32 = 36;
+const UPDATE: i32 = 39;
+const AUTO_UPDATE: i32 = 40;
+const CHECK_TIMER: usize = 900;
+const UPDATE_READY: u32 = RECENT + 4;
+enum UpdateResult {
+    Checked(bool, std::io::Result<Option<String>>),
+    Downloaded(std::io::Result<std::path::PathBuf>),
+}
 const MODEL_READY: u32 = RECENT + 3;
 const TABS: [i32; 4] = [11, 12, 13, MODEL_TAB];
 type ModelResult = Result<model::Model, model::Error>;
@@ -125,7 +134,9 @@ pub struct Panel {
     hotkey: RefCell<String>,
     saved_shortcut: Cell<usize>,
     updates: std::sync::mpsc::Sender<input::Hotkey>,
-    tray: bool,
+    tray: HWND,
+    updater: RefCell<Option<std::sync::mpsc::Receiver<UpdateResult>>>,
+    offer: RefCell<Option<String>>,
 }
 impl Panel {
     pub fn create(
@@ -135,7 +146,7 @@ impl Panel {
         updates: std::sync::mpsc::Sender<input::Hotkey>,
         models: Arc<model::Store>,
         persist: bool,
-        tray: bool,
+        tray: HWND,
     ) -> Option<Rc<Self>> {
         let history = if persist {
             History::read().unwrap_or_else(|_| {
@@ -208,12 +219,153 @@ impl Panel {
                 saved_shortcut: Cell::new(saved_shortcut),
                 updates,
                 tray,
+                updater: RefCell::default(),
+                offer: RefCell::default(),
             });
             ui.refresh_icons();
             PANEL.with(|p| *p.borrow_mut() = Some(ui.clone()));
             HANDLE.store(hwnd as isize, Relaxed);
+            SetTimer(hwnd, CHECK_TIMER, 8000, None);
             Some(ui)
         }
+    }
+    unsafe fn update_button(&self) {
+        let pending = self.updater.borrow().is_some();
+        let offer = self.offer.borrow();
+        let caption = match (pending, offer.as_ref()) {
+            (true, Some(_)) => {
+                tr("در حال دریافت و بررسی…", "Downloading and verifying…").to_owned()
+            }
+            (true, None) => tr("در حال بررسی…", "Checking…").to_owned(),
+            (false, Some(tag)) => format!("{}  {tag}", tr("دریافت نسخهٔ جدید", "Download update")),
+            (false, None) => tr("بررسی به‌روزرسانی", "Check for updates").to_owned(),
+        };
+        drop(offer);
+        SetDlgItemTextW(self.hwnd, UPDATE, wide(&caption).as_ptr());
+        let button = GetDlgItem(self.hwnd, UPDATE);
+        if button.is_null() {
+            return;
+        }
+        EnableWindow(button, (!pending) as i32);
+        InvalidateRect(button, null(), 1);
+    }
+    unsafe fn start_update(&self, automatic: bool) {
+        if self.updater.borrow().is_some() {
+            return;
+        }
+        let tag = self.offer.borrow().clone();
+        if automatic && (tag.is_some() || !settings::AUTO_UPDATE.load(Relaxed)) {
+            return;
+        }
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.updater.replace(Some(rx));
+        self.update_button();
+        let hwnd = self.hwnd as isize;
+        std::thread::spawn(move || {
+            let result = match tag {
+                Some(tag) => UpdateResult::Downloaded(update::download(&tag)),
+                None => UpdateResult::Checked(automatic, update::check(automatic)),
+            };
+            if tx.send(result).is_ok() {
+                PostMessageW(hwnd as HWND, UPDATE_READY, 0, 0);
+            }
+        });
+    }
+    unsafe fn update_ready(&self) {
+        let result = self
+            .updater
+            .borrow()
+            .as_ref()
+            .and_then(|rx| rx.try_recv().ok());
+        let Some(result) = result else { return };
+        self.updater.take();
+        let title = wide("RustGofteh");
+        let message =
+            |s: &str, style| MessageBoxW(self.hwnd, wide(s).as_ptr(), title.as_ptr(), style);
+        match result {
+            UpdateResult::Checked(true, _) if !settings::AUTO_UPDATE.load(Relaxed) => (),
+            UpdateResult::Checked(auto, Ok(Some(tag))) => {
+                self.offer.replace(Some(tag.clone()));
+                self.update_button();
+                let body = format!(
+                    "{} {tag}\n{}",
+                    tr("نسخهٔ جدید راست‌گفته", "New RustGofteh release"),
+                    tr(
+                        "برای به‌روزرسانی، دکمهٔ دریافت نسخهٔ جدید را بزنید.",
+                        "Select Download update in RustGofteh."
+                    )
+                );
+                if auto && !self.tray.is_null() {
+                    crate::tray::notify(self.tray, "RustGofteh", &body);
+                } else if message(
+                    &format!(
+                        "{} {tag}\n{}",
+                        tr("نسخهٔ جدید", "New release"),
+                        tr(
+                            "فایل نصب از گیت‌هاب دریافت شود؟",
+                            "Download the installer from GitHub?"
+                        )
+                    ),
+                    MB_YESNO | MB_ICONQUESTION,
+                ) == IDYES
+                {
+                    self.start_update(false);
+                }
+            }
+            UpdateResult::Checked(true, _) => (),
+            UpdateResult::Checked(false, Ok(None)) => {
+                message(
+                    tr("راست‌گفته به‌روز است.", "RustGofteh is up to date."),
+                    MB_OK | MB_ICONINFORMATION,
+                );
+            }
+            UpdateResult::Checked(false, Err(_)) | UpdateResult::Downloaded(Err(_)) => {
+                self.offer.take();
+                if message(
+                    tr(
+                        "بررسی یا دریافت امن به‌روزرسانی ممکن نشد. صفحهٔ انتشار در گیت‌هاب باز شود؟",
+                        "Could not check or verify the update. Open GitHub Releases?",
+                    ),
+                    MB_YESNO | MB_ICONWARNING,
+                ) == IDYES
+                {
+                    ShellExecuteW(
+                        self.hwnd,
+                        wide("open").as_ptr(),
+                        wide("https://github.com/hamedsabzian/RustGofteh/releases/latest").as_ptr(),
+                        null(),
+                        null(),
+                        SW_SHOWNORMAL,
+                    );
+                }
+            }
+            UpdateResult::Downloaded(Ok(path)) => {
+                use std::os::windows::ffi::OsStrExt;
+                let path: Vec<_> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+                let confirmation = tr("فایل بررسی شد. راست‌گفته بسته و نصب‌کننده اجرا شود؟ تاریخچهٔ ذخیره‌نشده پاک می‌شود.",
+                    "Download verified. Quit RustGofteh and open the installer? Unsaved history will be cleared.");
+                if message(confirmation, MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) == IDYES {
+                    if ShellExecuteW(
+                        self.hwnd,
+                        wide("open").as_ptr(),
+                        path.as_ptr(),
+                        null(),
+                        null(),
+                        SW_SHOWNORMAL,
+                    ) as isize
+                        > 32
+                    {
+                        PostQuitMessage(0);
+                    } else {
+                        message(
+                            tr("نصب‌کننده باز نشد.", "Could not open the installer."),
+                            MB_OK | MB_ICONWARNING,
+                        );
+                    }
+                }
+            }
+        }
+        self.update_button();
     }
     unsafe fn refresh_icons(&self) {
         let icons = [16, 32, 48].map(|size| crate::tray::app_icon(self.px(size)));
@@ -485,6 +637,13 @@ impl Panel {
                         tr("نگهداری تاریخچه پس از خروج", "Keep history after quitting"),
                         self.history.borrow().persistent,
                     ),
+                    (
+                        tr(
+                            "بررسی روزانهٔ نسخهٔ جدید در گیت‌هاب",
+                            "Check GitHub daily for updates",
+                        ),
+                        settings::AUTO_UPDATE.load(Relaxed),
+                    ),
                 ]
                 .iter()
                 .enumerate()
@@ -495,13 +654,15 @@ impl Panel {
                         tr("خاموش", "Off")
                     };
                     self.button(
-                        20 + i as i32,
+                        if i == 5 { AUTO_UPDATE } else { 20 + i as i32 },
                         &format!("{name}    ·    {state}"),
                         [28, 173 + i as i32 * 43, 524, 37],
                     );
                 }
             }
         }
+        self.button(UPDATE, "", [294, 441, 258, 36]);
+        self.update_button();
         self.button(25, tr("خروج", "Quit"), [28, 444, 78, 30]);
         InvalidateRect(self.hwnd, null(), 1);
     }
@@ -579,6 +740,15 @@ impl Panel {
                 drop(history);
                 if err {
                     storage_error()
+                }
+            }
+            UPDATE => {
+                self.start_update(false);
+                return;
+            }
+            AUTO_UPDATE => {
+                if !settings::AUTO_UPDATE.fetch_xor(true, Relaxed) {
+                    SetTimer(self.hwnd, CHECK_TIMER, 1000, None);
                 }
             }
             20 => {
@@ -659,7 +829,7 @@ impl Panel {
             }
             _ => return,
         }
-        if matches!(id, 10 | 14 | 15 | 20..=24)
+        if matches!(id, 10 | 14 | 15 | 20..=24 | AUTO_UPDATE)
             && settings::save(
                 &self.toggles,
                 self.history.borrow().persistent,
@@ -748,6 +918,7 @@ impl Panel {
         let main = id == TABS[self.page.get()] as u32
             || (matches!(id, 14 | 15)
                 && id == 14 + (self.models.current().language() == "en") as u32)
+            || (id == UPDATE as u32 && self.offer.borrow().is_some())
             || id == 17
             || id == BROWSE as u32;
         let enabled = label.ends_with("On") || label.ends_with("روشن");
@@ -948,25 +1119,12 @@ impl Panel {
                     INK,
                     true,
                 );
-                center(
-                    [20, 385, 540, 36],
-                    tr(
-                        "فقط ۵۰ متن آخر نگه داشته می‌شود. صدا ذخیره نمی‌شود.",
-                        "Only the last 50 texts are kept. Audio is never saved.",
-                    ),
-                    15,
-                    MUTED,
-                    false,
-                );
             }
         }
         self.round(dc, self.rect([28, 432, 524, 1]), SOFT);
         center(
-            [118, 440, 434, 38],
-            tr(
-                "با بستن پنجره، راست‌گفته کنار ساعت فعال می‌ماند.",
-                "Closing this window keeps RustGofteh in the tray.",
-            ),
+            [110, 440, 180, 38],
+            &format!("RustGofteh  {}", update::VERSION),
             14,
             MUTED,
             false,
@@ -980,7 +1138,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
     };
     match msg {
         WM_CLOSE => {
-            if ui.tray {
+            if !ui.tray.is_null() {
                 ShowWindow(hwnd, SW_HIDE);
             } else {
                 PostQuitMessage(0);
@@ -1006,6 +1164,11 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
                 PostMessageW(hwnd, ACTION, w & 0xffff, 0);
             }
         }
+        WM_TIMER if w == CHECK_TIMER => {
+            SetTimer(hwnd, CHECK_TIMER, 3_600_000, None);
+            ui.start_update(true);
+        }
+        UPDATE_READY => ui.update_ready(),
         MODEL_READY => ui.model_ready(),
         ACTION => ui.act(w as i32),
         OPEN => ui.show(w),
@@ -1027,4 +1190,36 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
         _ => return DefWindowProcW(hwnd, msg, w, l),
     }
     0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn update_controls_in_hidden_window() {
+        let (tx, _rx) = std::sync::mpsc::channel();
+        let models = Arc::new(model::Store::bundled_for_test());
+        let panel = Panel::create(
+            Arc::new(Toggles::default()),
+            "alt+win".into(),
+            0,
+            tx,
+            models,
+            false,
+            null_mut(),
+        )
+        .unwrap();
+        unsafe {
+            KillTimer(panel.hwnd, CHECK_TIMER);
+            panel.page.set(2);
+            panel.layout();
+            assert!(!GetDlgItem(panel.hwnd, AUTO_UPDATE).is_null());
+            panel.offer.replace(Some("v99.0.0".into()));
+            panel.update_button();
+            let mut buf = [0u16; 128];
+            let n = GetDlgItemTextW(panel.hwnd, UPDATE, buf.as_mut_ptr(), 128);
+            assert!(String::from_utf16_lossy(&buf[..n as usize]).contains("v99.0.0"));
+            DestroyWindow(panel.hwnd);
+        }
+    }
 }

@@ -8,6 +8,7 @@
 mod model;
 mod panel;
 mod settings;
+mod update;
 use settings::tr;
 mod audio;
 mod input;
@@ -620,7 +621,7 @@ fn main() {
         hook.updates.clone(),
         models,
         persist,
-        tray.is_some(),
+        tray.as_ref().map_or(std::ptr::null_mut(), |t| t.hwnd),
     );
     if let Some(ui) = &panel {
         if !background || tray.is_none() {

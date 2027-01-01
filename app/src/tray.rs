@@ -228,6 +228,10 @@ unsafe extern "system" fn window_proc(
     wparam: WPARAM,
     lparam: LPARAM,
 ) -> LRESULT {
+    if msg == WM_TRAY && lparam as u32 == windows_sys::Win32::UI::Shell::NIN_BALLOONUSERCLICK {
+        crate::panel::open(0);
+        return 0;
+    }
     if msg == WM_TRAY && matches!(lparam as u32, WM_LBUTTONUP | WM_RBUTTONUP) {
         // A panic must not leave this function (it cannot unwind: the whole program would end with the menu).
         if lparam as u32 == WM_LBUTTONUP {

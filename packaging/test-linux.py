@@ -18,6 +18,13 @@ with tempfile.TemporaryDirectory() as config:
     def start():
         assert app.window.get_visible() and app.voice.get_active_id() == "fa"
         assert app.prefs["sound"] == "no" and app.prefs["paste"] == "yes"
+        assert app.prefs["updates"] == "yes"
+        app.save(updates="no")
+        app.auto_update()
+        assert not app.update_job
+        app.update_job = "update-check"
+        app.updated("v99.0.0")
+        assert "v99.0.0" in app.update_button.get_label()
         app.language()
         assert app.global_key and app.window.get_title() == "RustGofteh"
         app.voice.set_active_id("en")

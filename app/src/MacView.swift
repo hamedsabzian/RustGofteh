@@ -48,12 +48,13 @@ struct Panel: View {
                     }
                     Button(t("پاک کردن تاریخچه", "Clear history")) { app.history = [] }
                 }.padding().tabItem { Text(t("تاریخچه", "History")) }.tag(1)
-                VStack(alignment: .leading, spacing: 20) {
+                VStack(alignment: .leading, spacing: 14) {
                     Picker(t("میان‌بر دیکته", "Shortcut"), selection: $app.key) {
                         Text("Control + Shift + Space").tag(0)
                         Text("Control + Shift + F8").tag(1)
                         Text("Control + Shift + F9").tag(2)
                     }
+                    Toggle(t("بررسی روزانهٔ نسخهٔ جدید در گیت‌هاب", "Check GitHub daily for updates"), isOn: $app.automatic)
                     Toggle(t("بوق شروع و پایان", "Play sounds"), isOn: $app.sound)
                     Toggle(t("کپی خودکار و جای‌گذاری در پنجرهٔ مقصد", "Auto-copy and paste in the active app"), isOn: $app.paste)
                     Text(t("برای جای‌گذاری خودکار به دسترسی Accessibility نیاز دارید.", "Automatic paste needs Accessibility permission."))
@@ -70,7 +71,12 @@ struct Panel: View {
                 }.padding().disabled(app.recording || app.busy).tabItem { Text(t("مدل گفتار", "Speech model")) }.tag(3)
             }
             Text(app.status).frame(minHeight: 22)
-        }.padding(22).frame(minWidth: 550, minHeight: 480)
+            HStack {
+                Text("RustGofteh " + app.version).foregroundStyle(.secondary)
+                Spacer()
+                Button(app.updateTitle) { app.update() }.disabled(app.updating || app.recording)
+            }
+        }.padding(22).frame(minWidth: 550, minHeight: 530)
         .environment(\.layoutDirection, app.english ? .leftToRight : .rightToLeft)
     }
 }
@@ -89,6 +95,9 @@ struct Desktop: App {
                 if CommandLine.arguments.contains("--smoke") {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) {
                         precondition(!app.sound && app.paste && app.voice == "fa")
+                        precondition(app.automatic && !app.version.isEmpty)
+                        app.offer = "v99.0.0"
+                        precondition(app.updateTitle.contains("v99.0.0"))
                         print("desktop ready")
                         exit(0)
                     }
