@@ -44,8 +44,8 @@ codesign --verify --deep --strict "$app"
 ln -s /Applications "$root/Applications"
 hdiutil create -ov -format UDZO -volname RustGofteh -srcfolder "$root" dist/RustGofteh-macOS.dmg
 hdiutil verify dist/RustGofteh-macOS.dmg
-lipo -verify_arch arm64 x86_64 "$bin/RustGofteh"
-lipo -verify_arch arm64 x86_64 "$bin/rustgofteh-engine"
+lipo "$bin/RustGofteh" -verify_arch arm64 x86_64
+lipo "$bin/rustgofteh-engine" -verify_arch arm64 x86_64
 test "$("$bin/rustgofteh-engine" check)" = "fa en"
 python3 - "$bin/RustGofteh" <<'PY'
 import subprocess, sys

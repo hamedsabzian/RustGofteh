@@ -10,7 +10,7 @@ import threading
 
 import gi
 gi.require_version("Gtk", "3.0")
-from gi.repository import Gdk, Gio, GLib, Gtk
+from gi.repository import Gdk, GLib, Gtk
 
 ENGINE = "/usr/lib/rustgofteh/rustgofteh-engine"
 CONFIG = Path(GLib.get_user_config_dir()) / "rustgofteh/settings.ini"
@@ -264,6 +264,7 @@ class Desktop(Gtk.Application):
         return False
 
     def idle_controls(self):
+        self.window.set_title(self.t("راست‌گفته", "RustGofteh"))
         self.record.set_label(self.t("شروع دیکته", "Start dictation"))
         self.busy = False
         for w in (self.record, self.options, self.models, self.lang, self.voice):
@@ -297,6 +298,7 @@ class Desktop(Gtk.Application):
         for w in (self.options, self.models, self.lang, self.voice):
             w.set_sensitive(False)
         self.tabs.set_current_page(0)
+        self.window.set_title("● REC — RustGofteh")
         self.record.set_label(self.t("توقف و تبدیل به متن", "Stop and transcribe"))
         self.status.set_text(self.t("در حال شنیدن…", "Listening…"))
         self.cue()
@@ -345,10 +347,16 @@ class Desktop(Gtk.Application):
 
 
 if __name__ == "__main__":
+    if "--smoke" in sys.argv:
+        import tempfile
+        sandbox = tempfile.TemporaryDirectory()
+        CONFIG = Path(sandbox.name) / "settings.ini"
     app = Desktop()
     if "--smoke" in sys.argv:
         def verify():
             assert app.window.get_visible() and app.voice.get_active_id() == "fa"
+            assert app.prefs["sound"] == "no" and app.prefs["paste"] == "yes"
+            assert app.global_key
             app.language()
             assert app.window.get_title() == "RustGofteh"
             app.history = ["سلام"]

@@ -180,6 +180,7 @@ final class Dictation: ObservableObject {
                     try mic.start(self.arguments(self.voice, self.model))
                     self.capture = mic
                     self.recording = true
+                    NSApp.dockTile.badgeLabel = "● REC"
                     self.status = self.t("در حال شنیدن…", "Listening…")
                     if self.sound { NSSound.beep() }
                 } catch {
@@ -194,6 +195,7 @@ final class Dictation: ObservableObject {
         capture = nil
         busy = true
         recording = false
+        NSApp.dockTile.badgeLabel = nil
         status = t("در حال تبدیل…", "Transcribing…")
         if sound { NSSound.beep() }
         mic.stop { result in
